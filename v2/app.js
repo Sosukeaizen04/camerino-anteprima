@@ -821,12 +821,32 @@ const NOMI_FILTRI = {
   st: Object.fromEntries(S.STILI.map(x => [x, x])),
   b: { dritta: "Dritta", ampia: "Ampia / wide leg", palazzo: "Palazzo", svasata: "Svasata / flare", bootcut: "Bootcut", affusolata: "Affusolata / tapered", barrel: "Barrel / a botte", sigaretta: "A sigaretta", skinny: "Skinny", culotte: "Culotte", jogger: "Jogger" },
   j: { bassa: "Vita bassa", media: "Vita media", alta: "Vita alta", altissima: "Vita altissima" },
-  f: { cotone: "Cotone", lana: "Lana", cashmere: "Cashmere", seta: "Seta", lino: "Lino", pelle: "Pelle", denim: "Denim", velluto: "Velluto", viscosa: "Viscosa", sintetico: "Sintetico" },
-  q: { righe: "A righe", quadri: "A quadri", fiori: "Floreale", pois: "A pois", animalier: "Animalier", stampa: "Altre stampe" },
-  a: { aderente: "Aderente", regolare: "Regolare", ampia: "Ampia", oversize: "Oversize" },
-  l: { corta: "Corta", caviglia: "Alla caviglia / 7/8", normale: "Normale", lunga: "Lunga" },
-  w: { senza: "Senza maniche", corte: "Maniche corte", "3/4": "Maniche 3/4", lunghe: "Maniche lunghe" },
-  z: { v: "Scollo a V", giro: "Girocollo", alto: "Collo alto", quadrato: "Scollo quadrato", spalle: "Spalle scoperte", americana: "All'americana" },
+  f: { cotone: "Cotone", cotonebio: "Cotone biologico", lana: "Lana", merino: "Lana merino", cashmere: "Cashmere", alpaca: "Alpaca", mohair: "Mohair", seta: "Seta", raso: "Raso",
+    lino: "Lino", pelle: "Pelle", scamosciato: "Scamosciato", denim: "Denim", velluto: "Velluto", viscosa: "Viscosa", modal: "Modal", tweed: "Tweed", boucle: "Bouclé",
+    chiffon: "Chiffon", pizzo: "Pizzo", organza: "Organza", popeline: "Popeline", flanella: "Flanella", jersey: "Jersey", maglia: "Maglia", pile: "Pile", spugna: "French terry",
+    piuma: "Piuma", poliestere: "Poliestere", sintetico: "Sintetico" },
+  q: { unita: "Tinta unita", righe: "A righe", gessato: "Gessato", quadri: "A quadri", pieddepoule: "Pied de poule", fiori: "Floreale", pois: "A pois", animalier: "Animalier",
+    paisley: "Paisley", fairisle: "Fair Isle", jacquard: "Jacquard", logo: "Con logo", grafica: "Con grafica", astratta: "Astratta", stampa: "Altre stampe" },
+  a: { aderente: "Aderente", slim: "Slim", regolare: "Regolare", ampia: "Ampia", oversize: "Oversize" },
+  l: { corta: "Corta", caviglia: "Alla caviglia / 7/8", normale: "Normale", lunga: "Lunga", tunica: "Lunghezza tunica" },
+  w: { senza: "Senza maniche", aletta: "Maniche ad aletta", corte: "Maniche corte", "3/4": "Maniche 3/4", lunghe: "Maniche lunghe" },
+  z: { v: "Scollo a V", giro: "Girocollo", alto: "Collo alto", dolcevita: "Dolcevita", quadrato: "Scollo quadrato", barchetta: "Scollo a barchetta", cuore: "Scollo a cuore",
+    spalle: "Spalle scoperte", americana: "All'americana", cappuccio: "Con cappuccio", revers: "Con revers" },
+  // filtri per tipo di capo del reparto Sopra (Andrea 28/11): i dati sono nella lista D del catalogo ("col-fiocco", "chi-zip"…)
+  occ: { casual: "Casual", ufficio: "Ufficio", elegante: "Elegante", sera: "Sera e feste", vacanza: "Vacanza", sport: "Sport" },
+  col: { classico: "Classico", buttondown: "Button-down", punta: "A punta", francese: "Alla francese", coreana: "Alla coreana", fiocco: "Con fiocco", volant: "Con volant", senza: "Senza colletto" },
+  man: { palloncino: "A palloncino", sbuffo: "A sbuffo", vescovo: "A vescovo", campana: "A campana" },
+  chi: { bottoni: "Bottoni", nascosti: "Bottoni nascosti", mezza: "Mezza abbottonatura", zip: "Zip", aperta: "Aperto, senza chiusura", laccio: "Da annodare", cintura: "Con cintura" },
+  str: { strutturato: "Strutturato", morbido: "Morbido", destrutturato: "Destrutturato" },
+  mod: { basic: "Basic", canotta: "Canotta", camisole: "Camisole", bandeau: "Bandeau", tubo: "A fascia", americana: "All'americana", asimmetrico: "Asimmetrico",
+    spalle: "Spalle scoperte", monospalla: "Monospalla", corsetto: "Corsetto", grafica: "Con grafica", logo: "Con logo", babytee: "Baby tee", coste: "A coste", boxy: "Boxy",
+    pullover: "Pullover", cardigan: "Cardigan", gilet: "Gilet in maglia", knittop: "Top in maglia", knitjacket: "Giacca in maglia",
+    girocollo: "Girocollo", hoodie: "Con cappuccio", zip: "Con zip", mezzazip: "Mezza zip", cropped: "Corta / cropped",
+    sartoriale: "Sartoriale", imbottito: "Imbottito", piuma: "Piumino", lungo: "Lungo" },
+  pun: { fine: "Maglia fine", grossa: "Maglia grossa", coste: "A coste", trecce: "A trecce", traforata: "Traforata", pointelle: "Pointelle" },
+  sch: { scoperta: "Schiena scoperta", incrociata: "Incrociata", laccetto: "Con laccetto" },
+  det: { pizzo: "Pizzo", volant: "Volant", drappeggio: "Drappeggio", cutout: "Cut-out", fiocco: "Fiocco", ricamo: "Ricamo", paillettes: "Paillettes",
+    taschino: "Taschino", marsupio: "Tasca a marsupio", coulisse: "Coulisse", logo: "Logo", stampa: "Stampa" },
   r: { "3": "Elegante", "2": "Curato", "1": "Casual", "0": "Sportivo" },
   y: { stivali: "Stivali", stivaletti: "Stivaletti", "décolleté": "Décolleté e tacchi", sneakers: "Sneakers", mocassini: "Mocassini e stringate",
     ballerine: "Ballerine", sandali: "Sandali", mules: "Mules e sabot" },
@@ -845,15 +865,61 @@ const GRUPPI = [
   { k: "st", nome: "Stile" }, { k: "colore", nome: "Colore" }, { k: "prezzo", nome: "Prezzo" }, { k: "marca", nome: "Marca" }, { k: "r", nome: "Occasione" },
   { k: "b", nome: "Forma", per: p => p === "sotto" }, { k: "j", nome: "Vita", per: p => p === "sotto" },
   { k: "f", nome: "Materiale", per: p => p !== "scarpe" }, { k: "q", nome: "Fantasia", per: p => p !== "scarpe" },
-  { k: "a", nome: "Vestibilità", per: p => p !== "scarpe" }, { k: "l", nome: "Lunghezza", per: p => ["sotto", "abito", "capospalla"].includes(p) },
+  { k: "a", nome: "Vestibilità", per: p => p !== "scarpe" }, { k: "l", nome: "Lunghezza", per: p => ["sopra", "sotto", "abito", "capospalla"].includes(p) },
   { k: "w", nome: "Maniche", per: p => ["sopra", "abito"].includes(p) }, { k: "z", nome: "Scollo", per: p => ["sopra", "abito"].includes(p) },
+  // questi solo dentro un tipo di capo di Sopra (FILTRI_SOTTO)
+  ...[["occ", "Occasione"], ["col", "Colletto"], ["man", "Forma della manica"], ["chi", "Chiusura"], ["str", "Struttura"], ["mod", "Modello"],
+    ["pun", "Punto maglia"], ["sch", "Schiena"], ["det", "Dettagli"]].map(([k, nome]) => ({ k, nome, per: () => false })),
 ];
 const CHIAVI = GRUPPI.map(g => g.k);
+// Sopra, per tipo di capo: i filtri e le scelte delle tabelle di Andrea (28/11), nel suo ordine; Colore, Prezzo, Marca e Stile restano.
+// Sul blazer niente Chiusura (Andrea: "eliminare il filtro closure"). Una scelta senza capi non si vede.
+const MANICHE = ["senza", "corte", "3/4", "lunghe"], FIT = ["aderente", "slim", "regolare", "ampia", "oversize"], LUNGA = ["corta", "normale", "lunga"];
+const VALORI_SOTTO = {
+  blazer: { occ: ["casual", "ufficio", "elegante", "sera"], f: ["lana", "cotone", "lino", "tweed", "boucle", "velluto", "pelle", "scamosciato", "poliestere", "viscosa"],
+    q: ["unita", "righe", "quadri", "pieddepoule", "gessato", "fiori"], a: FIT, l: LUNGA, str: null, w: MANICHE },
+  bluse: { occ: ["casual", "ufficio", "elegante", "sera"], f: ["cotone", "seta", "raso", "lino", "viscosa", "chiffon", "poliestere", "pizzo", "organza"],
+    q: ["unita", "fiori", "righe", "quadri", "pois", "animalier", "paisley"], a: FIT, l: [...LUNGA, "tunica"], z: ["giro", "v", "barchetta", "quadrato", "alto", "spalle"],
+    col: ["classico", "fiocco", "coreana", "volant", "senza"], w: MANICHE, man: null },
+  camicie: { occ: ["casual", "ufficio", "elegante"], f: ["cotone", "popeline", "lino", "denim", "seta", "raso", "flanella", "viscosa"],
+    q: ["unita", "righe", "quadri", "fiori", "gessato", "stampa"], a: ["slim", "regolare", "ampia", "oversize"], l: [...LUNGA, "tunica"],
+    col: ["classico", "buttondown", "coreana", "punta", "francese"], w: MANICHE, chi: ["bottoni", "nascosti", "mezza", "aperta"], det: ["taschino", "ricamo", "volant"] },
+  top: { occ: ["casual", "elegante", "sera", "vacanza"], f: ["cotone", "lino", "seta", "raso", "viscosa", "jersey", "pizzo", "poliestere", "maglia"],
+    q: ["unita", "fiori", "righe", "animalier", "astratta", "stampa"], a: FIT, l: LUNGA, z: ["giro", "v", "quadrato", "cuore", "barchetta", "americana", "alto"],
+    mod: ["basic", "bandeau", "tubo", "camisole", "canotta", "americana", "asimmetrico", "spalle", "monospalla", "corsetto"], w: ["senza", "aletta", "corte", "lunghe"],
+    sch: null, det: ["pizzo", "volant", "drappeggio", "cutout", "fiocco", "ricamo", "paillettes"] },
+  tshirt: { occ: ["casual", "sport"], f: ["cotone", "cotonebio", "lino", "jersey", "modal", "viscosa", "poliestere"], q: ["unita", "grafica", "logo", "righe", "fiori", "stampa"],
+    a: ["slim", "regolare", "ampia", "oversize"], l: LUNGA, z: ["giro", "v", "quadrato", "barchetta", "alto"], w: MANICHE,
+    mod: ["basic", "grafica", "logo", "babytee", "coste", "boxy"], det: ["taschino", "ricamo", "stampa"] },
+  maglie: { occ: ["casual", "ufficio", "elegante"], f: ["cashmere", "lana", "merino", "alpaca", "mohair", "cotone", "seta", "viscosa", "sintetico"],
+    q: ["unita", "righe", "quadri", "fairisle", "jacquard", "stampa"], a: FIT, l: LUNGA, z: ["giro", "v", "dolcevita", "alto", "barchetta", "quadrato"], w: MANICHE,
+    pun: null, mod: ["pullover", "cardigan", "knittop", "knitjacket"], chi: ["bottoni", "zip", "aperta", "laccio"] },
+  felpe: { occ: ["casual", "sport"], f: ["cotone", "cotonebio", "pile", "spugna", "poliestere", "jersey"], q: ["unita", "logo", "grafica", "stampa", "righe"],
+    a: ["slim", "regolare", "ampia", "oversize"], l: LUNGA, z: ["giro", "alto", "cappuccio"], w: ["3/4", "lunghe"],
+    mod: ["girocollo", "hoodie", "zip", "mezzazip", "cropped"], det: ["marsupio", "taschino", "ricamo", "logo", "coulisse"] },
+  gilet: { occ: ["casual", "ufficio", "elegante"], f: ["lana", "cotone", "lino", "tweed", "maglia", "pelle", "poliestere", "piuma"], q: ["unita", "quadri", "righe", "pieddepoule"],
+    a: ["aderente", "regolare", "ampia", "oversize"], l: LUNGA, mod: ["sartoriale", "gilet", "imbottito", "piuma", "lungo"], z: ["v", "giro", "alto", "revers"],
+    chi: ["bottoni", "zip", "aperta", "cintura"] },
+};
+/** Il "posto" dei filtri di Scopri: "sopra:blazer" quando in Sopra si è scelto un tipo di capo con i suoi filtri. */
+const postoFiltri = (posto, sotto) => posto === "sopra" && VALORI_SOTTO[sotto] ? `sopra:${sotto}` : posto;
+const sottoDelPosto = posto => VALORI_SOTTO[String(posto).split(":")[1]] || null;
 const nuoviFiltri = () => ({ ...Object.fromEntries(CHIAVI.map(k => [k, new Set()])), saldi: false, ordina: "consigliati" });
 const copiaFiltri = st => ({ ...Object.fromEntries(CHIAVI.map(k => [k, new Set(st[k])])), saldi: st.saldi, ordina: st.ordina });
-const gruppiPer = posto => GRUPPI.filter(g => !g.per || g.per(posto));
+const gruppiPer = posto => {
+  const vs = sottoDelPosto(posto);
+  if (!vs) return GRUPPI.filter(g => !g.per || g.per(posto));
+  const g = k => GRUPPI.find(x => x.k === k);
+  return [g("colore"), g("prezzo"), g("marca"), ...Object.keys(vs).map(g), g("st")];
+};
 /** Toglie i filtri che non hanno senso nel nuovo posto (es. le maniche passando ai pantaloni). */
-function adattaFiltri(st, posto) { const ok = new Set(gruppiPer(posto).map(g => g.k)); for (const k of CHIAVI) if (!ok.has(k)) st[k].clear(); }
+function adattaFiltri(st, posto) {
+  const ok = new Set(gruppiPer(posto).map(g => g.k)), vs = sottoDelPosto(posto);
+  for (const k of CHIAVI) {
+    if (!ok.has(k)) st[k].clear();
+    else if (vs?.[k]) for (const v of st[k]) if (!vs[k].includes(v)) st[k].delete(v);    // es. "tweed" passando dal blazer alle t-shirt
+  }
+}
 // il colore stimato dalla foto (m) non entra nei filtri: le foto con modella e sfondo ingannano (Andrea 20/11: "nero" e uscivano abiti chiari)
 const vicinoA = (c, hex) => !c.m && c.x && Math.hypot(...S.lab(c.x).map((v, i) => v - S.lab(hex)[i])) < 16;
 const colorePassa = (c, v) => !c.m && c.x && Math.hypot(...S.lab(c.x).map((x, i) => x - LAB_FILTRO[v][i])) < 16;
@@ -864,7 +930,12 @@ function passaUno(c, k, v) {
   if (k === "prezzo") return c.e >= FASCE[v][0] && c.e < FASCE[v][1];
   if (k === "marca") return c.n === +v;
   if (k === "r") return String(S.registro(c)) === v;
-  if (k === "l") return v === "normale" ? !c.l || c.l === "media" : c.l === v;
+  if (k === "l") return v === "normale" ? !c.l || c.l === "media" : c.l === v || !!c.D?.includes("l-" + v);
+  if (k === "occ") return v === "casual" ? S.registro(c) === 1 : v === "elegante" ? S.registro(c) === 3 : v === "sport" ? S.registro(c) === 0
+    : S.stiliDi(c, DATI.negozi).has({ ufficio: "Ufficio", sera: "Sera", vacanza: "Mare" }[v]);
+  if (k === "q" && v === "unita") return !c.q && !c.D?.some(x => x.startsWith("q-"));
+  if (k === "f" || k === "q" || k === "a" || k === "w" || k === "z") return c[k] === v || !!c.D?.includes((k === "f" ? "m" : k) + "-" + v);
+  if (k.length === 3) return !!c.D?.includes(k + "-" + v);       // col, man, chi, str, mod, pun, sch, det
   return c[k] === v;
 }
 const comeSet = v => v instanceof Set ? v : v == null ? new Set() : new Set([v]);
@@ -890,14 +961,15 @@ function applicaFiltri(lista, st) {
   return out;
 }
 /** Le scelte di un filtro: [valore, nome, quanti capi] — il numero tiene conto degli altri filtri, come su Zalando. */
-function sceltePer(k, base, st) {
+function sceltePer(k, base, st, posto) {
   const dentro = base.filter(c => passaFiltri(c, st, k));
   if (k === "marca") {
     const n = new Map(); for (const c of dentro) n.set(c.n, (n.get(c.n) || 0) + 1);
     for (const v of st.marca) if (!n.has(+v)) n.set(+v, 0);
     return [...n].sort((a, b) => DATI.negozi[a[0]].nome.localeCompare(DATI.negozi[b[0]].nome)).map(([i, q]) => [String(i), DATI.negozi[i].nome, q]);
   }
-  const voci = k === "colore" ? COLORI_FILTRO.map(([v]) => [v, v]) : Object.entries(NOMI_FILTRI[k]);
+  const solo = sottoDelPosto(posto)?.[k];
+  const voci = k === "colore" ? COLORI_FILTRO.map(([v]) => [v, v]) : solo ? solo.map(v => [v, NOMI_FILTRI[k][v]]) : Object.entries(NOMI_FILTRI[k]);
   return voci.map(([v, nome]) => [v, nome, dentro.reduce((q, c) => q + passaUno(c, k, v), 0)]);
 }
 const riassunto = (k, st) => {
@@ -947,7 +1019,7 @@ function apriPannelloFiltri(st, posto, base, primo, fatto) {
   const disegnaP = () => {
     const quanti = applicaFiltri(base, bozza).length;
     const gruppo = g => {
-      const scelte = sceltePer(g.k, base, bozza), aperto = solo || aperti.has(g.k);
+      const scelte = sceltePer(g.k, base, bozza, posto), aperto = solo || aperti.has(g.k);
       const voci = scelte.filter(([v, , q]) => q > 0 || bozza[g.k].has(v)).map(([v, nome, q]) => {
         const su = bozza[g.k].has(v);
         if (g.k === "colore") return `<button class="voce-colore" data-fk="colore" data-fv="${v}" aria-pressed="${su}"><i style="background:${COLORI_FILTRO.find(x => x[0] === v)[1]}"></i><span>${nome[0].toUpperCase() + nome.slice(1)}</span><small>${q.toLocaleString("it")}</small></button>`;
@@ -1171,7 +1243,7 @@ async function apriScheda(c, livello = 1, sola = false) {
     const altreT = e.taglie ? [...e.taglie].filter(([, v]) => v.available).map(([t]) => t) : [];
     q("#sc-mia").innerHTML = `<span class="male">La tua ${esc(mia)} ${e.stato === "esaurita" ? "è finita" : "non c'è"}.</span>${altreT.length ? ` Disponibili: ${altreT.map(esc).join(", ")}.` : ""}
       <button class="testo-link" id="sc-simili">Vedi simili nella tua taglia</button>`;
-    q("#sc-simili").onclick = () => { if (dentro) return apriCambia(p); chiudi(); reparto = p; sottoScopri = S.sottoDi(c, p) || ""; soloTaglia = true; mostra("s-scopri"); scopri(); };
+    q("#sc-simili").onclick = () => { if (dentro) return apriCambia(p); chiudi(); reparto = S.repartoDi(c); sottoScopri = S.sottoDi(c, reparto) || ""; soloTaglia = true; mostra("s-scopri"); scopri(); };
   }
   aggiornaCompra();
   if (e.stato === "sparito") { q("#sc-metti")?.remove(); q("#sc-sito").remove(); }
@@ -1203,9 +1275,19 @@ function descrizioneTesto(html) {
 }
 /** Materiale, lunghezza e maniche come li dice il negozio (dal catalogo). */
 function dettagliCapo(c) {
-  const voci = [c.f && ["Materiale", NOMI_FILTRI.f[c.f]], c.l && ["Lunghezza", NOMI_FILTRI.l[c.l === "media" ? "normale" : c.l]], c.w && ["Maniche", NOMI_FILTRI.w[c.w]],
-    c.q && ["Fantasia", NOMI_FILTRI.q[c.q]], c.a && ["Vestibilità", NOMI_FILTRI.a[c.a]], c.z && ["Scollo", NOMI_FILTRI.z[c.z]],
-    c.b && ["Forma", NOMI_FILTRI.b[c.b]], c.j && ["Vita", NOMI_FILTRI.j[c.j]], DATI && ["Stile", [...S.stiliDi(c, DATI.negozi)].slice(0, 3).join(", ")]].filter(Boolean);
+  // il campo del catalogo e, se manca, quello della lista D (dalla descrizione: "loose fit", "organic cotton"…)
+  const blazer = S.postoDi(c) === "capospalla" && S.sottoDi(c, "sopra") === "blazer";   // sul blazer niente chiusura né revers (Andrea 28/11)
+  const da = (k, p) => { if (blazer && k === "z") return null; const v = c[k] ?? c.D?.find(x => x.startsWith(p + "-"))?.slice(p.length + 1); return v && NOMI_FILTRI[k][k === "l" && v === "media" ? "normale" : v]; };
+  const piu = (k, p) => (c.D || []).filter(x => x.startsWith(p + "-")).map(x => NOMI_FILTRI[k][x.slice(p.length + 1)]).filter(Boolean);
+  const mat = [...new Set([da("f", "m"), ...piu("f", "m")].filter(x => x && !(x === NOMI_FILTRI.f.maglia && c.c === "maglia")))].join(", ");
+  const voci = [mat && ["Materiale", mat], da("l", "l") && ["Lunghezza", da("l", "l")], da("w", "w") && ["Maniche", da("w", "w")],
+    da("q", "q") && ["Fantasia", da("q", "q")], da("a", "a") && ["Vestibilità", da("a", "a")], da("z", "z") && ["Scollo", da("z", "z")],
+    c.b && ["Forma", NOMI_FILTRI.b[c.b]], c.j && ["Vita", NOMI_FILTRI.j[c.j]],
+    // dalla lista D (Andrea 28/11): colletto, maniche, chiusura, struttura, punto, schiena, dettagli
+    ...[["col", "Colletto"], ["man", "Manica"], ["chi", "Chiusura"], ["str", "Struttura"], ["pun", "Punto"], ["sch", "Schiena"], ["det", "Dettagli"]].map(([k, nome]) => {
+      const vv = blazer && k === "chi" ? [] : (c.D || []).filter(x => x.startsWith(k + "-")).map(x => NOMI_FILTRI[k][x.slice(k.length + 1)]).filter(Boolean);
+      return vv.length && [nome, vv.join(", ")];
+    }), DATI && ["Stile", [...S.stiliDi(c, DATI.negozi)].slice(0, 3).join(", ")]].filter(Boolean);
   return voci.length ? `<div class="campo"><div class="voci">${voci.map(([a, b]) => `<span><small>${a}</small>${b}</span>`).join("")}</div></div>` : "";
 }
 
@@ -1278,7 +1360,10 @@ function baseScopri() {
   const testo = $("c-q").value.trim();
   if (testo) return ricercaScopri;
   const vaBene = c => !esclusi.has(S.chiave(c)) && !(profilo.genere === "u" && (c.c === "abito" || c.c === "gonna"));
-  const base = soloTaglia ? S.alternative(DATI.capi, ctx(), outfit, reparto, Infinity) : DATI.capi.filter(c => S.postoDi(c) === reparto && vaBene(c));
+  let base = soloTaglia ? S.alternative(DATI.capi, ctx(), outfit, reparto, Infinity) : DATI.capi.filter(c => S.postoDi(c) === reparto && vaBene(c));
+  // blazer e gilet: nel look sono giacche, in Scopri stanno in Sopra (Andrea 28/11)
+  if (reparto === "capospalla") base = base.filter(c => S.repartoDi(c) === "capospalla");
+  if (reparto === "sopra") base = base.concat(DATI.capi.filter(c => S.postoDi(c) === "capospalla" && S.repartoDi(c) === "sopra" && vaBene(c) && (!soloTaglia || S.haTaglia(c, profilo))));
   return sottoScopri ? base.filter(c => S.sottoDi(c, reparto) === sottoScopri) : base;
 }
 /** La riga delle sottocategorie del reparto, con quanti capi (solo quelle che ne hanno). */
@@ -1289,14 +1374,14 @@ function htmlSotto() {
   const n = {}; for (const c of base) { const k = S.sottoDi(c, reparto); n[k] = (n[k] || 0) + 1; }
   const voci = l.filter(([k]) => n[k] && !(profilo.genere === "u" && ["decollete", "ballerine"].includes(k)));
   if (voci.length < 2) return "";
-  return `<div class="sotto-cat" role="group" aria-label="Tipo">${[["", "Tutto", base.length], ...voci.map(([k, nome]) => [k, profilo.genere === "u" && k === "canotte" ? "Canotte" : nome, n[k]])]
+  return `<div class="sotto-cat" role="group" aria-label="Tipo">${[["", "Tutto", base.length], ...voci.map(([k, nome]) => [k, nome, n[k]])]
     .map(([k, nome, q]) => `<button class="piccolo" data-s="${k}" aria-pressed="${k === sottoScopri}"><span>${nome}</span> <small>${q.toLocaleString("it")}</small></button>`).join("")}</div>`;
 }
 let ricercaScopri = [];
 function scopri() {
   const reparti = REPARTI.filter(r => !r[2] || r[2] === profilo.genere), testo = $("c-q").value.trim();
   $("c-filtri").innerHTML = `<div class="riga-filtri">${testo ? "" : reparti.map(r => `<button class="piccolo" data-r="${r[0]}" aria-pressed="${r[0] === reparto}">${r[1]}</button>`).join("")}` +
-    `<button class="piccolo" data-t="1" aria-pressed="${soloTaglia}">${soloTaglia ? "✓ " : ""}La mia taglia</button></div>` + (testo ? "" : htmlSotto()) + htmlFiltri(filtriScopri, testo ? "abito" : reparto);
+    `<button class="piccolo" data-t="1" aria-pressed="${soloTaglia}">${soloTaglia ? "✓ " : ""}La mia taglia</button></div>` + (testo ? "" : htmlSotto()) + htmlFiltri(filtriScopri, testo ? "abito" : postoFiltri(reparto, sottoScopri));
   const vaBene = c => !esclusi.has(S.chiave(c)) && (!soloTaglia || S.haTaglia(c, profilo)) && !(profilo.genere === "u" && (c.c === "abito" || c.c === "gonna"));
   if (testo) {
     const q = capisci(testo), ql = q.hex ? S.lab(q.hex) : null;
@@ -1333,10 +1418,10 @@ function altriScopri() {
 $("c-form").onsubmit = e => { e.preventDefault(); $("c-q").blur(); Object.assign(filtriScopri, nuoviFiltri()); scopri(); };   // una nuova ricerca parte pulita (giro 2: restava filtrata per scollo)
 $("c-q").addEventListener("search", () => { if (!$("c-q").value) scopri(); });
 $("c-filtri").onclick = e => {
-  if (clicFiltri(e, filtriScopri, $("c-q").value.trim() ? "abito" : reparto, baseScopri, scopri)) return;
+  if (clicFiltri(e, filtriScopri, $("c-q").value.trim() ? "abito" : postoFiltri(reparto, sottoScopri), baseScopri, scopri)) return;
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.r) { if (reparto !== b.dataset.r) sottoScopri = ""; reparto = b.dataset.r; adattaFiltri(filtriScopri, reparto); }
-  else if (b.dataset.s != null) sottoScopri = b.dataset.s === sottoScopri ? "" : b.dataset.s;
+  else if (b.dataset.s != null) { sottoScopri = b.dataset.s === sottoScopri ? "" : b.dataset.s; adattaFiltri(filtriScopri, postoFiltri(reparto, sottoScopri)); }
   else if (b.dataset.t) soloTaglia = !soloTaglia; else return;
   scopri();
 };

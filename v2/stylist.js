@@ -444,19 +444,24 @@ export function numeroScarpa(etichetta, sistema, genere) {
 const RX_FELPA = /hoodie|hoody|sweatshirt|sweat-shirt|\bsweat\b|felpa|sudadera|zip-?up hood|fleece/i;
 // "crewneck" da solo è spesso un maglione (Soft Knit Boxy Crewneck Sweater): felpa solo se non è maglia
 const RX_MAGLIA_NOME = /sweater|knit|wool|cashmere|merino|alpaca|mohair|\bpull\b|jumper|maglion/i;
-const RX_TSHIRT = /t-?shirt|t shirt|\btee\b|tees\b|camiseta|\bpolo\b/i;
-const RX_CANOTTA = /tank|\bcami\b|camisole|canott|d[ée]bardeur|bralette|bustier|corset|tube top|bandeau/i;
+const RX_TSHIRT = /\bt-?shirt|\bt shirt|\btee\b|tees\b|camiseta|\bpolo\b/i;    // \b: "carnot shirt" non è una t-shirt
 const RX_GILET = /gilet|\bvest\b|waistcoat|chaleco/i;
 const RX_SHORTS = /shorts?\b|bermuda|skort/i;
+// Sopra come nelle tabelle di Andrea (28/11): blazer, bluse, camicie, top, t-shirt, maglieria, felpe, gilet. Blazer e gilet nel look
+// restano giacche (posto "capospalla"): in Scopri si vedono qui e non più in Giacche e cappotti.
+const RX_BLUSA = /blouse|blusa|bluse\b|chemisier/i;
+export const SOPRA_DA_GIACCHE = new Set(["blazer", "gilet"]);
 export const SOTTOCATEGORIE = {
-  sopra: [["camicie", "Camicie e bluse", c => c.c === "camicia" || /blouse|blusa|chemise|camicia/i.test(c.t) && !RX_TSHIRT.test(c.t)],
-    ["felpe", "Felpe e hoodie", c => RX_FELPA.test(c.t) || (/crewneck|crew neck/i.test(c.t) && c.c !== "maglia" && !RX_MAGLIA_NOME.test(c.t) && !RX_TSHIRT.test(c.t))],
-    ["tshirt", "T-shirt e polo", c => RX_TSHIRT.test(c.t)],
-    ["maglie", "Maglioni e maglie", c => c.c === "maglia"],
-    ["canotte", "Canotte e corsetti", c => RX_CANOTTA.test(c.t)],
-    ["top", "Top", () => true]],
+  sopra: [["blazer", "Blazer", c => c.c === "capospalla" && /blazer/i.test(c.t)],
+    ["gilet", "Gilet", c => (c.c === "capospalla" || c.c === "maglia") && (RX_GILET.test(c.t) || /sweater vest|knit(ted)? vest|slipover|pullunder/i.test(c.t))],
+    ["felpe", "Felpe", c => c.c !== "capospalla" && (RX_FELPA.test(c.t) || (/crewneck|crew neck/i.test(c.t) && c.c !== "maglia" && !RX_MAGLIA_NOME.test(c.t) && !RX_TSHIRT.test(c.t)))],
+    ["tshirt", "T-shirt", c => c.c !== "capospalla" && RX_TSHIRT.test(c.t) && !(c.c === "maglia" && !/t-?shirt|\btee/i.test(c.t))],
+    ["maglie", "Maglieria", c => c.c === "maglia"],
+    ["bluse", "Bluse", c => c.c !== "capospalla" && RX_BLUSA.test(c.t)],
+    ["camicie", "Camicie", c => c.c === "camicia" || (c.c !== "capospalla" && /\bshirt\b|camicia|chemise\b|button[- ]?(down|up)/i.test(c.t))],
+    ["top", "Top", c => c.c !== "capospalla"]],
   sotto: [["jeans", "Jeans", c => c.c === "jeans"], ["shorts", "Shorts", c => RX_SHORTS.test(c.t)], ["gonne", "Gonne", c => c.c === "gonna"], ["pantaloni", "Pantaloni", () => true]],
-  capospalla: [["blazer", "Blazer", c => /blazer/i.test(c.t)], ["gilet", "Gilet e smanicati", c => RX_GILET.test(c.t)], ["piumini", "Piumini", c => /puffer|padded|down jacket|piumin|doudoune/i.test(c.t)],
+  capospalla: [["piumini", "Piumini", c => /puffer|padded|down jacket|piumin|doudoune/i.test(c.t)],
     ["trench", "Trench", c => /trench/i.test(c.t)], ["cappotti", "Cappotti", c => /coat|manteau|cappott|abrigo|parka/i.test(c.t)],
     ["giacche", "Giacche", () => true]],
   abito: [["sera", "Da sera", c => registro(c) === 3], ["mini", "Corti", c => c.l === "corta" || /\bmini\b/i.test(c.t)], ["midi", "Midi", c => c.l === "media" || /\bmidi\b/i.test(c.t)],
@@ -470,5 +475,8 @@ export const nomeCapo = (c, p = postoDi(c)) => p === "abito" && /jumpsuit|playsu
 /** La sottocategoria di un capo nel suo reparto. */
 export function sottoDi(capo, posto = postoDi(capo)) {
   const l = SOTTOCATEGORIE[posto]; if (!l) return null;
+  if (posto === "sopra" && postoDi(capo) === "capospalla") return l.find(([k, , f]) => SOPRA_DA_GIACCHE.has(k) && f(capo))?.[0] ?? null;
   return (l.find(([, , f]) => f(capo)) || l[l.length - 1])[0];
 }
+/** In che reparto di Scopri sta un capo: blazer e gilet in Sopra, il resto nel suo posto. */
+export const repartoDi = capo => postoDi(capo) === "capospalla" && sottoDi(capo, "sopra") ? "sopra" : postoDi(capo);
