@@ -117,7 +117,7 @@ export function lookPerRichiesta(r, ctx) {
     grado[p] = g;
   }
   function candidatiA(p, g) { return perPosto[p].some(c => vaPerRichiesta(c, gradi[g], negozi)); }
-  const c2 = { profilo: tmp, negozi, esclusi, elegante: !!r.elegante, sposa: !!r.sposa, caldo: r.caldo === true, vuoleAbito: r.abito === true };
+  const c2 = { profilo: tmp, negozi, esclusi, gusti: ctx.gusti, tendenze: ctx.tendenze, elegante: !!r.elegante, sposa: !!r.sposa, caldo: r.caldo === true, vuoleAbito: r.abito === true };
   const prova = (g, tetto, partenza = S.outfitVuoto(), fermi = new Set()) => {
     const tutti = posti.flatMap(p => perPosto[p].filter(c => vaPerRichiesta(c, gradi[g[p]], negozi)));
     return S.componi(tutti, { ...c2, profilo: { ...tmp, budget: tetto } }, partenza, fermi, rnd);

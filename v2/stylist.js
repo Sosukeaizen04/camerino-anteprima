@@ -11,6 +11,7 @@ export const postoDi = capo => POSTO_DI[capo.c];
 // `z` è il dominio del negozio, messo dall'app al caricamento: l'indice `n` cambia se una notte un negozio salta,
 // e gli outfit salvati o condivisi devono restare validi.
 // `dom` = dominio del negozio, messo dall'app al caricamento (prima era `z`, che nel catalogo è lo scollo: il filtro Scollo non funzionava)
+import { gusto, tendenza } from "./gusti.js";
 export const chiave = c => `${c.dom ?? c.n}|${c.h}|${c.v ?? ""}`;
 
 // ---------- l'outfit ----------
@@ -248,6 +249,8 @@ export function punteggio(capo, scelti, ctx) {
   const denim = c => c.c === "jeans" || c.f === "denim" || /\bdenim\b|\bjean\b|vaquer|tejan|chambray/i.test(c.t);
   if (denim(capo) && scelti.some(denim)) p -= 6;
   if (postoDi(capo) === "scarpe" && profilo.stili?.length && profilo.stili.every(s => SENZA_SPORT.has(s)) && (capo.y === "sneakers" || /sneaker|trainer|baskets?\b|zapatilla/i.test(capo.t))) p -= 5;
+  // cosa piace a questa persona e com'è andato il capo con gli altri: spinge, non decide
+  p += gusto(capo, ctx.gusti) + tendenza(capo, chiave(capo), ctx.tendenze);
   // eleganza: una felpa non va con un pantalone sartoriale (Andrea 20/11)
   for (const s of scelti) { const d = Math.abs(registro(s) - registro(capo)); p -= d >= 2 ? 6 : d * 0.8; }
   return p;

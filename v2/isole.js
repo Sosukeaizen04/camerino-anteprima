@@ -51,5 +51,10 @@ export async function isole(src) {
     if (stacco > margine) trovate.push(g);
   });
   const out = trovate.map(g => ({ x: g.x0 / W, y: g.y0 / H, w: (g.x1 - g.x0 + 1) / W, h: (g.y1 - g.y0 + 1) / H, area: g.area / (W * H) }));
-  return { ok: !out.length, isole: out };
+  // larghezza media del busto (dal 25 al 60% della figura) rispetto all'altezza: serve a vedere se vestendola il modello l'ha dimagrita (21/12)
+  let somma = 0, righe = 0; const alta = fondoFig - cima + 1;
+  for (let y = Math.round(cima + alta * 0.25); y <= cima + alta * 0.6; y++) if (a_[y] >= 0) { somma += a_[y] - da[y] + 1; righe++; }
+  let sx = W, dx_ = 0; for (let y = cima; y <= fondoFig; y++) if (a_[y] >= 0) { sx = Math.min(sx, da[y]); dx_ = Math.max(dx_, a_[y]); }
+  const box = { x: sx / W, y: cima / H, w: (dx_ - sx + 1) / W, h: alta / H };
+  return { ok: !out.length, isole: out, box, larga: righe ? somma / righe / alta : 0 };
 }

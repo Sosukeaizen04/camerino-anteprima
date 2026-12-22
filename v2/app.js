@@ -3,6 +3,13 @@ import * as S from "./stylist.js";
 import * as R from "./richiesta.js";
 import { LINGUA, cambiaLingua, tr } from "./lingua.js";
 import { isole } from "./isole.js";
+import { tagliaFoglio } from "./foglio.js";
+import { nuovaSagoma } from "./sagoma.js";
+import * as C from "./conto.js";
+import { conto } from "./conto.js";
+import { chiedi } from "./umano.js";
+import { impara, preferiti } from "./gusti.js";
+import { conAffiliazione, affiliato } from "./affiliati.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -18,103 +25,198 @@ profilo.stili = S.stiliNuovi(profilo.stili);   // 25/11: stili rifatti (Parigino
 let outfit = S.outfitVuoto();
 let bloccati = new Set(salvato.bloccati || []);
 let salvati = salvato.salvati || [];          // [{ capi: [chiavi], quando, nome? }]
+let gusti = salvato.gusti || null, tendenze = null;   // cosa ha imparato lo stylist: da questa persona, e da tutti (server, ogni notte)
 let capiSalvati = salvato.capiSalvati || [];  // chiavi dei singoli capi messi da parte col cuore nella scheda
 // i capi spariti dal negozio si ricordano per 3 giorni, così non riappaiono nei look nuovi (giro 8)
 const SPARITI = CHIAVE + "-spariti";
 const sparitiSalvati = (() => { try { const o = JSON.parse(localStorage.getItem(SPARITI)) || {}; return Object.fromEntries(Object.entries(o).filter(([, t]) => Date.now() - t < 3 * 864e5)); } catch { return {}; } })();
 let DATI = null, INDICE = new Map(), esclusi = new Set(Object.keys(sparitiSalvati)), manca = [], largo = [], fuoriPal = [];
 let seme = Date.now() % 1e9;
-let genereDati = null, daProvare = null, vistaAvatar = 0;
+let genereDati = null, daProvare = null;
 
 // ---------- prova addosso: il server (server/worker.js) veste l'avatar col look; vuoto = non ancora acceso ----------
-const SERVER = (() => { try { return localStorage.getItem("camerino-server"); } catch { return null; } })() || "https://camerino-prova.camerino.workers.dev";   // in prova si può indicare un server locale
-const BASE_AVATAR = "https://sosukeaizen04.github.io/camerino-anteprima/img/";
+// sul sito app e server hanno lo stesso indirizzo; la vecchia anteprima su GitHub usa il server delle prove
+const ANTEPRIMA = location.hostname.endsWith("github.io") || location.port === "8765";
+const SERVER = (() => { try { return localStorage.getItem("camerino-server"); } catch { return null; } })() || (ANTEPRIMA ? "https://camerino-prova.camerino.workers.dev" : location.origin);
+const BASE_AVATAR = ANTEPRIMA ? "https://sosukeaizen04.github.io/camerino-anteprima/img/" : location.origin + "/img/";
 const prove = (() => { try { return JSON.parse(localStorage.getItem(CHIAVE + "-prove")) || {}; } catch { return {}; } })();   // look → immagine
 let vestito = true, inCorso = null;          // vestito = mostra l'avatar col look quando c'è; inCorso = look che si sta vestendo
-// ---------- girare: davanti → destra → dietro → sinistra. Ogni vista è un'immagine generata solo quando la si chiede, poi resta ----------
-const GIRI = ["fronte", "destra", "dietro", "sinistra"];
-const NOME_GIRO = { fronte: "Davanti", destra: "Lato destro", dietro: "Dietro", sinistra: "Lato sinistro" };
-const giri = (() => { try { return JSON.parse(localStorage.getItem(CHIAVE + "-giri")) || {}; } catch { return {}; } })();   // "immagine|vista" → immagine girata
-let vistaGiro = 0, girando = null;
-function ricordaGiri() {
-  const k = Object.keys(giri); for (const x of k.slice(0, Math.max(0, k.length - 90))) delete giri[x];
-  try { localStorage.setItem(CHIAVE + "-giri", JSON.stringify(giri)); } catch {}
+// ---------- girare: davanti → destra → dietro → sinistra. Il server dà un foglio con le quattro viste (v2/foglio.js lo taglia):
+// per gli avatar pronti è un file del sito, per quelli creati si chiede una volta appena creati, ogni look le porta già tutte (22/12) ----------
+const NOME_GIRO = ["Davanti", "Lato destro", "Dietro", "Lato sinistro"];
+let vistaN = 0;                                       // quale vista si guarda: resta quando si toglie o rimette il look
+const fogliAvatar = (() => { try { return JSON.parse(localStorage.getItem(CHIAVE + "-fogli")) || {}; } catch { return {}; } })();   // avatar creato → suo foglio
+const tagliati = new Map();                           // foglio → viste pronte (dopo il taglio, per disegnare senza attese)
+/** Il foglio del corpo di un avatar: file del sito per quelli pronti, quello chiesto al server per quelli creati. */
+function foglioCorpo(url) {
+  const m = url?.match(/\/img\/(avatar_[a-z0-9_]+)\.jpg$/);
+  return m ? `../img/foglio_${m[1]}.jpg` : fogliAvatar[url] || null;
 }
+/** Viste già tagliate di un foglio, oppure null (e il taglio parte: al termine si ridisegna). */
+function visteDi(foglio) {
+  if (!foglio) return null;
+  if (tagliati.has(foglio)) return tagliati.get(foglio);
+  tagliaFoglio(foglio).then(t => { tagliati.set(foglio, t); if (!$("s-camerino").hidden && DATI) disegnaPalco(); });   // senza catalogo il palco mostra "Preparo i capi…": non lo si ridisegna vuoto
+  return null;
+}
+const inArrivo = {};
+/** Chiede il foglio del corpo di un avatar creato (una volta: poi il server lo ricorda). */
+function chiediFoglio(url) {
+  if (!SERVER || !url || foglioCorpo(url) || inArrivo[url]) return inArrivo[url];
+  return inArrivo[url] = chiediPulita("/foglio", { immagine: url })
+    .then(d => {
+      if (d.errore !== undefined || !d.url) return d;
+      fogliAvatar[url] = d.url;
+      const k = Object.keys(fogliAvatar); for (const x of k.slice(0, Math.max(0, k.length - 20))) delete fogliAvatar[x];
+      try { localStorage.setItem(CHIAVE + "-fogli", JSON.stringify(fogliAvatar)); } catch {}
+      visteDi(d.url); return d;
+    })
+    .catch(() => ({ errore: "" }))
+    .finally(() => { delete inArrivo[url]; if (!$("s-camerino").hidden && DATI) disegnaPalco(); });
+}
+/** Generazioni finite: all'ospite si propone di iscriversi (dicendo quante ne avrebbe ancora oggi), a chi ha l'account resta scritto che domani si azzerano. */
+function segnaFinite(stato, d) {
+  if (stato !== 429 || d.errore !== "limite") return;
+  if (d.ospite) setTimeout(() => apriAccesso("limite", d), 600);
+  else if (conto.restano) conto.restano[d.tipo] = 0;
+}
+const oggiRoma = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const proveFinite = () => !!conto.email && conto.restano?.giorno === oggiRoma() && conto.restano.prova === 0;
+const FINITE = "Hai esaurito le tue generazioni per oggi, si azzereranno domani.";
 /**
  * Chiede un'immagine al server e la controlla prima di mostrarla (19/11: "fare in modo che non succeda più").
  * Il server la fa già controllare da un modello che vede le immagini; qui si contano i pixel: un pezzo staccato dalla figura
  * (il ciuffo accanto al viso) → si chiede di rifarla, una volta, senza che l'utente debba fare niente.
  */
+const larghezze = {};
 async function chiediPulita(percorso, corpo) {
-  let d;
+  let d, prima;
   for (let giro = 0; giro < 2; giro++) {
-    const r = await fetch(SERVER + percorso, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lingua: LINGUA, ...corpo, ...(giro ? { rifai: true } : {}) }) });
+    const r = await chiedi(SERVER, percorso, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lingua: LINGUA, ...corpo, ...(giro ? { rifai: true, auto: true } : {}) }) });
     d = await r.json().catch(() => ({}));
-    if (!r.ok || !d.url) return { errore: d.messaggio };
-    await new Promise((ok, ko) => { const im = new Image(); im.onload = ok; im.onerror = ko; im.src = d.url; });
-    const c = await isole(d.url);
-    if (c.ok) return d;
-    console.log("pezzi staccati", c.isole, "→ la rifaccio");
+    if (giro && (!r.ok || !d.url)) return prima.d;                       // la correzione automatica non è riuscita: resta la prima immagine
+    segnaFinite(r.status, d);
+    if (!r.ok || !d.url) return { errore: d.ospite ? "Hai finito le generazioni da ospite per oggi" : d.messaggio, tipo: d.tipo };
+    let c, resa = 1;
+    if (percorso === "/avatar") {
+      await new Promise((ok, ko) => { const im = new Image(); im.onload = ok; im.onerror = ko; im.src = d.url; });
+      c = await isole(d.url);
+    } else {
+      // un foglio: quattro figure separate, niente pezzi staccati davanti, e vestita non più stretta del corpo (sotto 0,92 si rifà)
+      const t = await tagliaFoglio(d.url); tagliati.set(d.url, t);
+      c = await isole(t.viste[0]); c.ok = c.ok && t.ok;
+      const corpoF = corpo.avatar && foglioCorpo(corpo.avatar), base = corpoF ? larghezze[corpoF] ??= (await tagliaFoglio(corpoF)).larghe[0] : 0;
+      if (base && t.larghe[0]) resa = t.larghe[0] / base;                 // 1 = larga come l'avatar; i vestiti possono solo allargare
+    }
+    if (c.ok && resa >= 0.92) return d;
+    console.log("da rifare", c.isole, "foglio", c.ok, "larghezza", resa.toFixed(2));
+    // delle due si tiene la meno dimagrita, a meno che abbia pezzi staccati
+    const voto = (c.ok ? 1 : 0) + Math.min(1, resa);
+    if (!prima || voto > prima.voto) prima = { d, voto };
+    if (resa < 0.92) corpo = { ...corpo, stretta: +resa.toFixed(2) };
   }
-  return d;
-}
-// le viste di lato e da dietro si preparano in anticipo, in parallelo, appena c'è una figura nuova davanti:
-// quando si gira l'avatar sono già pronte (Emanuele 25/11: "devono essere immediate")
-const inArrivo = {};
-function chiediVista(fronte, vista, rifai = false) {
-  const k = fronte + "|" + vista;
-  if (!rifai && inArrivo[k]) return inArrivo[k];
-  return inArrivo[k] = chiediPulita("/gira", { immagine: fronte, vista, ...(rifai ? { rifai: true } : {}) })
-    .then(d => { if (d.errore === undefined && d.url) { giri[k] = d.url; ricordaGiri(); } return d; })
-    .finally(() => { delete inArrivo[k]; });
-}
-function preparaViste(fronte) {
-  if (!SERVER || !fronte) return;
-  for (const v of ["destra", "dietro", "sinistra"]) if (!giri[fronte + "|" + v]) chiediVista(fronte, v).then(() => { if (!$("s-camerino").hidden) disegnaPalco(); }).catch(() => {});
-}
-async function gira(fronte, vista, rifai = false) {
-  const k = fronte + "|" + vista;
-  if ((giri[k] && !rifai) || girando) return;
-  girando = k; disegnaPalco();
-  try {
-    const d = await chiediVista(fronte, vista, rifai);
-    if (d.errore !== undefined || !d.url) throw new Error(d.errore || "Non sono riuscito a girare l'avatar. Riprova.");
-    if (d.restano != null && d.restano <= 3) toast(d.restano ? `Oggi ti restano ${d.restano} immagini` : "Era l'ultima immagine di oggi");
-  } catch (e) { toast(e.message || "Non sono riuscito a girare l'avatar. Riprova."); if (girando === k) vistaGiro = 0; }
-  finally { girando = null; if (!$("s-camerino").hidden) disegnaPalco(); }
+  return prima.d;
 }
 const chiaveLook = () => profilo.genere + "|" + (profilo.avatar?.url || "") + "|" + S.capiDi(outfit).map(S.chiave).join("+");
 function ricordaProve() {
   const k = Object.keys(prove); for (const x of k.slice(0, Math.max(0, k.length - 60))) delete prove[x];    // le ultime 60 bastano
   try { localStorage.setItem(CHIAVE + "-prove", JSON.stringify(prove)); } catch {}
 }
+// ---------- le attese lunghe (look, avatar): fasi vere di ciò che succede sul server e una barra che avanza col tempo medio misurato (22/12) ----------
+// look ~15–25 s (genera il foglio); foto ~25–45 s (legge la foto, genera, confronta, a volte corregge); personaggio ~15–25 s; ritocco ~15–25 s
+const FASI = {
+  vesto: [26, [0, "Preparo i capi"], [2, "Vesto l'avatar"], [10, "Lo giro da ogni lato"], [20, "Ancora qualche secondo"], [38, "Ci sta mettendo più del solito"]],
+  foto: [40, [0, "Leggo la foto"], [6, "Creo il tuo avatar"], [22, "Controllo che ti somigli"], [32, "Lo rendo più fedele"], [60, "Ci sta mettendo più del solito"]],
+  personaggio: [24, [0, "Disegno il personaggio"], [14, "Controllo il risultato"], [26, "Ancora qualche secondo"], [45, "Ci sta mettendo più del solito"]],
+  ritocco: [24, [0, "Ritocco l'avatar"], [16, "Controllo il risultato"], [28, "Ancora qualche secondo"], [45, "Ci sta mettendo più del solito"]],
+};
+const faseDi = (tipo, da) => { const t = (Date.now() - da) / 1000; return FASI[tipo].slice(1).filter(([x]) => t >= x).pop()[1]; };
+/** Riga di stato con barra: riparte dal punto giusto anche se la schermata si ridisegna (ritardo negativo). */
+const attesaHtml = (tipo, da, classe = "") => { const f = faseDi(tipo, da);
+  return `<span class="fasi ${classe}" data-tipo="${tipo}" data-da="${da}" role="status"><span class="fasi-testo" data-f="${f}">${f}…</span><i class="vesto-barra"><b style="animation-duration:${FASI[tipo][0]}s;animation-delay:-${((Date.now() - da) / 1000).toFixed(2)}s"></b></i></span>`; };
+setInterval(() => { for (const el of document.querySelectorAll(".fasi")) { const t = el.querySelector(".fasi-testo"), f = faseDi(el.dataset.tipo, +el.dataset.da); if (t.dataset.f !== f) { t.dataset.f = f; t.textContent = f + "…"; } } }, 500);
+let vestoDa = 0;
+const pillolaVesto = () => attesaHtml("vesto", vestoDa, "pillola vesto");
+
+/**
+ * Il controllo del look, dopo averlo mostrato: un modello lo confronta coi capi veri (~10 s). Se trova un difetto chiaro
+ * il look si rifà da solo, una volta, dicendo cosa correggere; intanto resta visibile quello di prima.
+ */
+let correggendo = null;
+async function giudicaLook(k, url, capi, avatar) {
+  try {
+    const r = await chiedi(SERVER, "/giudica", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lingua: LINGUA, avatar, capi, immagine: url }) });
+    const g = await r.json().catch(() => ({}));
+    if (!r.ok || g.ok !== false || prove[k] !== url) return;
+    console.log("il controllo chiede di rifare:", g.differenze);
+    correggendo = k; if (!$("s-camerino").hidden) disegnaPalco();
+    const d = await chiediPulita("/prova", { avatar, capi, rifai: true, auto: true, difetto: g.differenze });
+    if (d.errore === undefined && d.url && prove[k] === url) { prove[k] = d.url; ricordaProve(); visteDi(d.url); }
+  } catch {}
+  finally { if (correggendo === k) correggendo = null; if (!$("s-camerino").hidden) disegnaPalco(); }
+}
 async function provaLook(rifai = false) {
   if (!SERVER || inCorso || S.mancanti(outfit).length) return;
-  const k = chiaveLook();
-  inCorso = k; disegnaPalco();
+  const k = chiaveLook(), capiProvati = S.capiDi(outfit);
+  inCorso = k; vestoDa = Date.now(); disegnaPalco();
   try {
-    const d = await chiediPulita("/prova", { avatar: avatarPerServer(), capi: S.capiDi(outfit).map(c => ({ posto: S.postoDi(c), url: "https://cdn.shopify.com/s/files/" + c.i.slice(1) })), ...(rifai ? { rifai: true } : {}) });
+    // il foglio del corpo si chiede appena creato l'avatar: se sta ancora arrivando lo si aspetta (altrimenti il server lo farebbe due volte)
+    const a = avatarScelto()?.url; if (a && inArrivo[a]) await inArrivo[a];
+    const capi = S.capiDi(outfit).map(c => ({ posto: S.postoDi(c), url: "https://cdn.shopify.com/s/files/" + c.i.slice(1) })), avatar = avatarPerServer();
+    const d = await chiediPulita("/prova", { avatar, capi, ...(rifai ? { rifai: true } : {}) });
     if (d.errore !== undefined || !d.url) throw new Error(d.errore || "Non sono riuscito a vestire l'avatar. Riprova.");
-    // il look rifatto: le viste girate del vecchio non valgono più
-    if (rifai && prove[k]) for (const x of Object.keys(giri)) if (x.startsWith(prove[k] + "|")) delete giri[x];
-    prove[k] = d.url; ricordaProve(); preparaViste(d.url);
-    if (chiaveLook() === k) { vestito = true; vistaAvatar = 0; vistaGiro = 0; }
+    prove[k] = d.url; ricordaProve(); visteDi(d.url); if (!rifai && !d.memoria) segnaScelta("provato", capiProvati);
+    if (!rifai) giudicaLook(k, d.url, capi, avatar);         // "Rifai" chiesto dalla persona: niente seconda correzione automatica
+    if (a && !foglioCorpo(a)) chiediFoglio(a);      // il server l'ha fatto per questa prova: lo si ricorda (gratis)
+    if (chiaveLook() === k) { vestito = true; vistaN = 0; }
+    // chi nel frattempo è andato altrove (Scopri, Salvati, una scheda) lo sa subito e ci torna con un tocco
+    if ($("s-camerino").hidden && chiaveLook() === k) toast("Il look è addosso all'avatar", () => { mostra("s-camerino"); modoPalco = "avatar"; disegna(); }, "Guarda");
+    if (d.restano != null && conto.restano) { if (conto.restano.giorno !== oggiRoma()) conto.restano = { giorno: oggiRoma() }; conto.restano.prova = d.restano; }
     if (d.restano != null && d.restano <= 3) toast(d.restano ? `Oggi ti restano ${d.restano} prove` : "Era l'ultima prova di oggi");
   } catch (e) { toast(e.message || "Non sono riuscito a vestire l'avatar. Riprova."); }
   finally { inCorso = null; if (!$("s-camerino").hidden) disegnaPalco(); }
 }
 
-function ricorda() {
-  try {
-    localStorage.setItem(CHIAVE, JSON.stringify({ profilo, bloccati: [...bloccati], salvati, capiSalvati,
-      outfit: Object.fromEntries(Object.entries(outfit).map(([p, c]) => [p, c ? S.chiave(c) : null])) }));
-  } catch {}
+// finché il catalogo non è caricato il look è ancora quello salvato, non quello vuoto in memoria
+const outfitChiavi = () => salvato.outfit && !S.capiDi(outfit).length ? salvato.outfit : Object.fromEntries(Object.entries(outfit).map(([p, c]) => [p, c ? S.chiave(c) : null]));
+const datiMiei = () => ({ profilo, salvati, capiSalvati, outfit: outfitChiavi(), gusti });
+function scriviTelefono() { try { localStorage.setItem(CHIAVE, JSON.stringify({ ...datiMiei(), bloccati: [...bloccati] })); } catch {} }
+function ricorda() { scriviTelefono(); C.salvaPresto(); }
+/** Dati arrivati dall'account (altro telefono, o accesso appena fatto): prendono il posto di quelli qui e si ridisegna. */
+function mettiDati(d) {
+  const eraPronto = profilo.pronto, genere = profilo.genere;
+  Object.assign(profilo, { avatar: null, avatari: [] }, d.profilo); profilo.freddo = mesiFreddi(); profilo.stili = S.stiliNuovi(profilo.stili);
+  salvati = d.salvati || []; capiSalvati = d.capiSalvati || []; gusti = d.gusti || null;
+  if (profilo.genere !== genere) { bloccati.clear(); DATI = null; }
+  salvato.outfit = d.outfit || null;
+  if (DATI && d.outfit) { outfit = S.outfitVuoto(); for (const [p, k] of Object.entries(d.outfit)) if (k && INDICE.has(k)) outfit[p] = INDICE.get(k); salvato.outfit = null; }
+  else outfit = S.outfitVuoto();
+  scriviTelefono();
+  if (!profilo.pronto || !$("s-condiviso").hidden) return;
+  if (!eraPronto || !DATI) entra(); else if (!$("s-camerino").hidden) disegna();
 }
-const ctx = () => ({ profilo, negozi: DATI.negozi, esclusi });
+/** Una scelta della persona: insegna allo stylist i suoi gusti e, senza nome, finisce nel registro che serve a migliorarlo per tutti. */
+function segnaScelta(tipo, capi, dati) {
+  capi = capi.filter(Boolean);
+  if (profilo.impara === false) return;
+  gusti = impara(gusti, capi, tipo); if (capi.length && tipo !== "proposto") ricorda();
+  C.registra(tipo, capi.map(S.chiave), dati, profilo.genere);
+}
+const contesto = altro => ({ stili: profilo.stili, stagione: profilo.stagione, budget: profilo.budget, ...altro });
+const ctx = () => ({ profilo, negozi: DATI.negozi, esclusi, gusti, tendenze });
 const negozio = c => DATI.negozi[c.n];
 // segnaposto che si muove finché la foto non arriva (carte, scheda, miniature): si ferma al caricamento
 document.addEventListener("load", e => { if (e.target.tagName === "IMG") e.target.parentElement?.classList.add("pronta"); }, true);
-document.addEventListener("error", e => { if (e.target.tagName === "IMG") e.target.parentElement?.classList.add("pronta"); }, true);
+// una foto che non c'è più (capo tolto dal negozio dopo l'ultimo catalogo): si passa alla foto di riserva se c'è,
+// altrimenti la carta del capo sparisce dagli elenchi e altrove resta il riquadro vuoto, mai l'icona dell'immagine rotta (22/12)
+document.addEventListener("error", e => {
+  const im = e.target; if (im.tagName !== "IMG") return;
+  const altre = (im.dataset.altre || "").split("|").filter(Boolean);
+  if (altre.length) { im.dataset.altre = altre.slice(1).join("|"); im.src = altre[0]; return; }
+  im.classList.add("rotta"); im.parentElement?.classList.add("pronta");
+  const carta = im.closest(".griglia .carta, .carta-box");
+  if (carta && /cdn\.shopify\.com/.test(im.src)) carta.hidden = true;
+}, true);
 // il colore sulla carta, se il nome del capo non lo dice già (giro 1: due carte uguali in "Cambia")
 const coloreCarta = c => c.k && !/^(fantasia|multi|multicolou?r|print|stampa|mix)/i.test(c.k) && !piano(c.t).includes(piano(c.k)) ? `<span translate="no">${esc(c.k)}</span> · ` : "";
 const foto = (c, w = 400) => (c.i.startsWith("~") ? "https://cdn.shopify.com/s/files/" + c.i.slice(1) : c.i) + "?width=" + w;
@@ -135,7 +237,7 @@ function toast(testo, annulla, pulsante = "Annulla") {
   const el = $("toast");
   el.innerHTML = `<span>${esc(testo)}</span>` + (annulla ? `<button>${esc(pulsante)}</button>` : "");
   if (annulla) el.querySelector("button").onclick = () => { el.classList.remove("su"); annulla(); };
-  el.classList.add("su"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("su"), annulla ? 5000 : 2400);
+  el.classList.add("su"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("su"), annulla ? 7000 : testo.length > 45 ? 4800 : 2400);
 }
 
 // ---------- fogli ----------
@@ -161,12 +263,31 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") { if ($("fog
 // ======================================================================
 // PROFILO — quattro passi, poi si entra con un look già composto
 // ======================================================================
-const PASSI = ["benvenuto", "chi", "taglie", "colori", "budget"];   // il benvenuto non conta tra i passi
-let passo = 0, daProfilo = false;
+const PASSI = ["benvenuto", "chi", "taglie", "avatar", "colori", "budget"];   // il benvenuto non conta tra i passi
+const PRIMO = 0;   // Emanuele 21/12: chi entra nel camerino trova sempre benvenuto, domande e avatar
+/** Accanto alle domande c'è l'avatar: cambia e si riempie di etichette man mano che si risponde. */
+let etichetteViste = new Set();
+function disegnaFigura() {
+  const f = $("figura"), nome = PASSI[passo], inizio = nome === "benvenuto" || !profilo.genere;
+  f.dataset.passo = nome;
+  const src = inizio ? "esempio-addosso.jpg" : avatarScelto()?.url || `../img/${profilo.genere === "u" ? "avatar_uomo_front" : "avatar_front"}.jpg`, im = f.querySelector("img");
+  if (im.getAttribute("src") !== src) { im.src = src; im.classList.remove("arriva"); void im.offsetWidth; im.classList.add("arriva"); }
+  const e = [];
+  if (!inizio) {
+    e.push(profilo.genere === "u" ? "Uomo" : "Donna");
+    if (profilo.tagliaSopra) e.push([profilo.tagliaSopra, profilo.tagliaSotto, profilo.scarpa].filter(Boolean).join(" · "));
+    if (profilo.stagione) e.push(S.STAGIONI[profilo.stagione].nome);
+    if (nome === "budget") e.push(`fino a ${euro(profilo.budget)}`, ...profilo.stili.slice(0, 3));
+  }
+  f.querySelector(".etichette").innerHTML = e.map((x, i) => `<span class="${etichetteViste.has(i + x) ? "" : "nuova"}">${esc(x)}</span>`).join("");
+  etichetteViste = new Set(e.map((x, i) => i + x));
+}
+for (const ev of ["click", "input", "change"]) $("s-profilo").addEventListener(ev, () => setTimeout(() => { if (!$("s-profilo").hidden) disegnaFigura(); }, 0));
+let passo = PRIMO, daProfilo = false;
 
 function disegnaPasso() {
   const el = $("passo"), nome = PASSI[passo];
-  const dove = `<div class="dove"><span>${passo > 1 ? `<button class="testo-link" id="indietro">← Indietro</button>` : "Camerino"}</span><span>${passo} di ${PASSI.length - 1}</span></div>`;
+  const dove = `<div class="dove"><span>${passo > 1 ? `<button class="testo-link" id="indietro">← Indietro</button>` : "Camerino"}</span><span>${passo} di ${PASSI.length - 1}</span></div><div class="avanzamento"><i style="width:${passo / (PASSI.length - 1) * 100}%"></i></div>`;
   const avanti = (testo, ok = true) => `<div class="piede"><button class="pieno" id="avanti" ${ok ? "" : "disabled"}><span>${testo}</span><span>→</span></button></div>`;
   const scelte = (id, valori, attuale) => `<div class="scelte" id="${id}">${valori.map(v => `<button data-v="${v}" aria-pressed="${attuale === v}">${v}</button>`).join("")}</div>`;
 
@@ -174,22 +295,26 @@ function disegnaPasso() {
   if (nome === "benvenuto") {
     el.innerHTML = `<div class="benvenuto">
       <img src="esempio-addosso.jpg" alt="Un look completo indossato dall'avatar">
-      <div><p class="dove"><span>Camerino</span></p>
-        <h1>Il tuo stylist personale</h1>
-        <p>Ti prepara look completi con capi veri, in vendita adesso nella tua taglia, da più di 70 marchi.</p>
-        <p>Li provi addosso al tuo avatar, li cambi capo per capo e li compri direttamente sul sito del marchio.</p>
-        <p class="sotto">Serve un minuto. Niente account: i tuoi dati restano su questo telefono.</p></div></div>
-      ${avanti("Inizia")}`;
+      <div><p class="dove"><span translate="no">Camerino</span></p>
+        <h1>Ti diamo il benvenuto nel camerino</h1>
+        <p>Qui hai uno stylist personale: prepara look con capi veri, in vendita adesso, e te li fa vedere addosso.</p>
+        <ol class="tappe"><li><b>Le tue taglie</b><span>così vedi solo capi che ci sono nella tua misura</span></li>
+          <li><b>Il tuo avatar</b><span>da una tua foto, oppure uno pronto</span></li>
+          <li><b>Colori, stile e budget</b><span>poi il primo look è già pronto</span></li></ol>
+        <p class="sotto">Serve un minuto. ${ANTEPRIMA ? "Niente account: i tuoi dati restano su questo telefono." : "Non devi iscriverti."}</p>
+        ${conto.ospite ? `<p><button class="testo-link" id="ho-account">Hai già un account? Accedi</button></p>` : ""}
+</div></div>
+      ${avanti(riprendi() ? "Riprendi da dove eri" : "Inizia")}`;
   }
   if (nome === "chi") {
     el.innerHTML = `${dove}<h1>Donna o uomo?</h1>
       <div class="grandi" id="genere">
-        <button data-v="d" aria-pressed="${profilo.genere === "d"}"><span>Donna</span><span>→</span></button>
-        <button data-v="u" aria-pressed="${profilo.genere === "u"}"><span>Uomo</span><span>→</span></button>
+        <button data-v="d" aria-pressed="${profilo.genere === "d"}"><img src="../img/avatar_front.jpg" alt=""><span>Donna</span></button>
+        <button data-v="u" aria-pressed="${profilo.genere === "u"}"><img src="../img/avatar_uomo_front.jpg" alt=""><span>Uomo</span></button>
       </div>`;
     $("genere").onclick = e => {
       const b = e.target.closest("button"); if (!b) return;
-      if (profilo.genere !== b.dataset.v) { profilo.genere = b.dataset.v; profilo.scarpa = null; DATI = null; outfit = S.outfitVuoto(); bloccati.clear(); vistaAvatar = 0; }
+      if (profilo.genere !== b.dataset.v) { profilo.genere = b.dataset.v; profilo.scarpa = null; DATI = null; outfit = S.outfitVuoto(); bloccati.clear(); }
       scarica(profilo.genere).catch(() => {});
       passo++; disegnaPasso();
     };
@@ -210,6 +335,22 @@ function disegnaPasso() {
       $("avanti").disabled = !pronto();
     };
     lega("t-sopra", "tagliaSopra"); lega("t-sotto", "tagliaSotto"); lega("t-scarpe", "scarpa", true);
+  }
+  if (nome === "avatar") {
+    const g = profilo.genere, ora = avatarScelto()?.url || "";
+    const pronti = [...profilo.avatari.filter(a => a.genere === g).map(a => [a.url, a.nome, a.url]), ...MODELLI[g].map(([f, n], i) => [i ? BASE_AVATAR + f + ".jpg" : "", n, `../img/${f}.jpg`])];
+    el.innerHTML = `${dove}<h1>Crea il tuo avatar</h1><p class="sotto">Prova i vestiti al posto tuo. Più ti somiglia, meglio capisci come ti stanno.</p>
+      <div class="vie-avatar"><button data-via="foto"><b>Usa una mia foto</b><small>l'avatar ti somiglia</small><span>→</span></button>
+        <button data-via="personaggio"><b>Inventa un personaggio</b><small>anche un gatto o un robot</small><span>→</span></button></div>
+      <div class="campo"><div class="etichetta"><span>Oppure scegline uno pronto</span></div>
+        <div class="avatar-pronti">${pronti.map(([u, n, img]) => `<button data-url="${esc(u)}" data-nome="${esc(n)}" aria-pressed="${ora === u}" aria-label="${esc(n)}"><img src="${esc(img)}" alt=""></button>`).join("")}</div></div>
+      ${avanti("Continua con questo")}`;
+    el.querySelector(".vie-avatar").onclick = e => { const b = e.target.closest("[data-via]"); if (!b) return; schedaAvatar = b.dataset.via; apriAvatar(); };
+    el.querySelector(".avatar-pronti").onclick = e => {
+      const b = e.target.closest("button"); if (!b) return;
+      usaAvatar(b.dataset.url ? profilo.avatari.find(a => a.url === b.dataset.url) || { url: b.dataset.url, genere: g, nome: b.dataset.nome, creato: false } : null);
+      for (const x of b.parentElement.children) x.setAttribute("aria-pressed", x === b);
+    };
   }
   if (nome === "colori") {
     el.innerHTML = `${dove}<h1>I tuoi colori</h1><p class="sotto">Scegli la tua stagione. Se non la sai, usa una foto o salta.</p>
@@ -243,23 +384,29 @@ function disegnaPasso() {
       <div class="campo"><div class="etichetta"><span>Stile</span><span>se vuoi</span></div>
         <p class="note" style="margin:0 0 8px">Tocca quelli che ti somigliano: vale anche più di uno.</p>
         <div class="scelte" id="stili">${S.STILI.map(k => `<button data-v="${k}" aria-pressed="${profilo.stili.includes(k)}">${k}</button>`).join("")}</div></div>
-      ${avanti(daProfilo ? "Fatto" : "Entra")}`;
+      ${avanti(daProfilo ? "Fatto" : "Vedi il primo look")}`;
     $("i-budget").oninput = () => { profilo.budget = +$("i-budget").value; $("o-budget").textContent = euro(profilo.budget); };
     $("i-capospalla").onchange = () => { profilo.conCapospalla = $("i-capospalla").checked; };
     // lo stile si sceglie guardando: una foto vera per stile, dal catalogo (giro 1–2, A1: 15 parole dicevano poco)
     scarica(profilo.genere).then(d => { const el2 = $("stili"); if (!el2) return; const foto_ = fotoStili(d, profilo.genere); if (!Object.keys(foto_).length) return;
       el2.className = "stili-foto";
-      el2.innerHTML = S.STILI.filter(k => foto_[k]).map(k => `<button data-v="${k}" aria-pressed="${profilo.stili.includes(k)}"><span class="stile-foto"><img src="${foto(foto_[k], 300)}" alt=""></span><span>${k}</span></button>`).join(""); }).catch(() => {});
+      el2.innerHTML = S.STILI.filter(k => foto_[k]).map(k => `<button data-v="${k}" aria-pressed="${profilo.stili.includes(k)}"><span class="stile-foto"><img src="${foto(foto_[k][0], 300)}" data-altre="${foto_[k].slice(1).map(c => foto(c, 300)).join("|")}" alt=""></span><span>${k}</span></button>`).join(""); }).catch(() => {});
     $("stili").onclick = e => { const b = e.target.closest("button"); if (!b) return; const k = b.dataset.v; profilo.stili = profilo.stili.includes(k) ? profilo.stili.filter(x => x !== k) : [...profilo.stili, k]; b.setAttribute("aria-pressed", profilo.stili.includes(k)); };
   }
+  if ($("ho-account")) $("ho-account").onclick = () => apriAccesso();
   if ($("indietro")) $("indietro").onclick = () => { passo--; disegnaPasso(); };
   if ($("avanti")) $("avanti").onclick = () => {
+    if (nome === "benvenuto" && riprendi()) { passo = riprendi(); disegnaPasso(); return; }    // uscito a metà (es. per fare la foto): si torna lì, le risposte ci sono già
     if (passo < PASSI.length - 1) { passo++; disegnaPasso(); return; }
     profilo.pronto = true; ricorda(); entra();
   };
-  $("passo").scrollTop = 0;
+  if (!profilo.pronto && !daProfilo && passo > (profilo.passoRaggiunto || 0)) { profilo.passoRaggiunto = passo; ricorda(); }
+  $("passo").scrollTop = 0; disegnaFigura();
+  el.classList.remove("arriva"); void el.offsetWidth; el.classList.add("arriva");
 }
-function apriProfilo() { daProfilo = profilo.pronto; passo = daProfilo ? 1 : 0; mostra("s-profilo"); disegnaPasso(); }
+/** Il passo da cui riprendere chi aveva lasciato le domande a metà (0 = dall'inizio). */
+const riprendi = () => !profilo.pronto && profilo.genere && (profilo.passoRaggiunto || 0) > 1 ? Math.min(profilo.passoRaggiunto, PASSI.length - 1) : 0;
+function apriProfilo() { daProfilo = profilo.pronto; passo = daProfilo ? 1 : PRIMO; mostra("s-profilo"); disegnaPasso(); }
 
 // ======================================================================
 // IL MIO ACCOUNT — si guarda e si modifica sul posto; la ✕ riporta dove eri
@@ -271,7 +418,7 @@ function apriAccount(prima = JSON.stringify(profilo)) {
   const riass = `${profilo.genere === "u" ? "Uomo" : "Donna"} · ${profilo.tagliaSopra || "–"} / ${profilo.tagliaSotto || "–"} / ${profilo.scarpa || "–"} · fino a ${euro(profilo.budget)}${profilo.stagione ? " · " + S.STAGIONI[profilo.stagione].nome : ""}${profilo.stili.length ? " · " + profilo.stili.join(", ") : ""}`;
   const sez = (titolo, valore, html, aperta = false) => `<details class="sezione"${aperta ? " open" : ""}><summary><span>${titolo}</span><small>${valore}</small></summary><div class="sezione-corpo">${html}</div></details>`;
   const corpo = apriFoglio("Il mio account", `
-    <p class="riassunto-account">${esc(riass)}</p>
+    ${htmlConto()}<p class="riassunto-account">${esc(riass)}</p>
     ${sez("Capi da", profilo.genere === "u" ? "Uomo" : "Donna", `<div class="scelte" data-campo="genere"><button data-v="d" aria-pressed="${profilo.genere === "d"}">Donna</button><button data-v="u" aria-pressed="${profilo.genere === "u"}">Uomo</button></div>`)}
     ${sez("Taglie", `${profilo.tagliaSopra || "–"} · ${profilo.tagliaSotto || "–"} · ${profilo.scarpa || "–"}`, `
       <div class="campo" style="border-top:0"><div class="etichetta"><span>Taglia sopra</span></div>${scelte("tagliaSopra", S.TAGLIE, profilo.tagliaSopra)}</div>
@@ -282,20 +429,24 @@ function apriAccount(prima = JSON.stringify(profilo)) {
       <label class="interruttore"><input type="checkbox" id="a-capospalla" ${profilo.conCapospalla ? "checked" : ""}> Con giacca o cappotto</label>`)}
     ${sez("Colori", profilo.stagione ? S.STAGIONI[profilo.stagione].nome : "nessuna stagione", `      <div class="stagioni" data-campo="stagione">${Object.entries(S.STAGIONI).map(([k, st]) => `<button class="stagione" data-v="${k}" aria-pressed="${profilo.stagione === k}"><span><b>${st.nome}</b><small>${st.desc}</small></span><span class="pallini">${st.colori.map(c => `<i style="background:${c}"></i>`).join("")}</span></button>`).join("")}</div>`)}
     ${sez("Stile", profilo.stili.length ? profilo.stili.join(", ") : "nessuno", (() => { const f = DATI ? fotoStili(DATI, profilo.genere) : {};
-      return Object.keys(f).length ? `<div class="stili-foto" data-campo="stili">${S.STILI.filter(k => f[k]).map(k => `<button data-v="${k}" aria-pressed="${profilo.stili.includes(k)}"><span class="stile-foto"><img src="${foto(f[k], 300)}" alt="" loading="lazy"></span><span>${k}</span></button>`).join("")}</div>`
+      return Object.keys(f).length ? `<div class="stili-foto" data-campo="stili">${S.STILI.filter(k => f[k]).map(k => `<button data-v="${k}" aria-pressed="${profilo.stili.includes(k)}"><span class="stile-foto"><img src="${foto(f[k][0], 300)}" data-altre="${f[k].slice(1).map(c => foto(c, 300)).join("|")}" alt="" loading="lazy"></span><span>${k}</span></button>`).join("")}</div>`
         : `<div class="scelte" data-campo="stili">${S.STILI.map(k => `<button data-v="${k}" aria-pressed="${profilo.stili.includes(k)}">${k}</button>`).join("")}</div>`; })())}
     <button class="riga-account" id="a-avatar"><span>Avatar</span><small>${esc(avatarScelto() ? avatarScelto().nome : MODELLI[profilo.genere === "u" ? "u" : "d"][0][1])}</small></button>
     <button class="riga-account" id="a-salvati"><span>Salvati</span><small>${salvati.length} look · ${capiSalvati.length} ${capiSalvati.length === 1 ? "capo" : "capi"}</small></button>
     <div class="campo"><div class="etichetta"><span>Lingua</span></div>
       <div class="scelte" id="a-lingua" translate="no"><button data-l="it" aria-pressed="${LINGUA === "it"}">Italiano</button><button data-l="en" aria-pressed="${LINGUA === "en"}">English</button></div></div>
+    ${conto.attivo ? `<div class="campo"><label class="interruttore"><input type="checkbox" id="a-impara" ${profilo.impara === false ? "" : "checked"}> Lo stylist impara dalle mie scelte</label>
+      ${preferiti(gusti, "n").length ? `<p class="note" style="margin:0">Finora ha notato che ti piacciono: <span translate="no">${esc(preferiti(gusti, "n").map(d => DATI?.negozi.find(n => n.dominio === d)?.nome).filter(Boolean).join(", "))}</span>. <button class="testo-link" id="a-dimentica">Dimentica</button></p>` : ""}</div>` : ""}
     <button class="riga-account" id="a-guida"><span>Come funziona</span><small></small></button>
-    <div class="campo"><button class="testo-link" id="a-azzera" style="justify-self:start">Cancella tutto e ricomincia</button></div>`);
+    ${htmlContoFondo()}<div class="campo" ${conto.email ? "hidden" : ""}><button class="testo-link" id="a-azzera" style="justify-self:start">Cancella tutto e ricomincia</button></div>`);
   corpo.onclick = e => {
     if (e.target.closest("#a-salvati")) { chiudiFoglio(); return apriSalvati(); }
     if (e.target.closest("#a-avatar")) { chiudiFoglio(); return apriAvatar(); }
-    if (e.target.closest("#a-guida")) { chiudiFoglio(); return setTimeout(() => apriGuida(0), 250); }
+    if (e.target.closest("#a-guida")) { chiudiFoglio(); return setTimeout(apriGuida, 250); }
     const lb = e.target.closest("#a-lingua button");
     if (lb) { const fai = alChiudere; alChiudere = null; fai?.(); ricorda(); cambiaLingua(lb.dataset.l); for (const x of lb.parentElement.children) x.setAttribute("aria-pressed", x === lb); return; }
+    if (e.target.closest("[data-conto]")) return clicConto(e.target.closest("[data-conto]"), corpo);
+    if (e.target.closest("#a-dimentica")) { gusti = null; ricorda(); e.target.closest("p").remove(); return toast("Fatto"); }
     if (e.target.closest("#a-azzera")) {
       if (!corpo.querySelector("#a-azzera").dataset.sicuro) { corpo.querySelector("#a-azzera").dataset.sicuro = 1; corpo.querySelector("#a-azzera").textContent = "Tocca di nuovo per cancellare profilo, look e salvati"; return; }
       try { localStorage.removeItem(CHIAVE); } catch {}
@@ -318,6 +469,7 @@ function apriAccount(prima = JSON.stringify(profilo)) {
   if (corpo._vivo) corpo.removeEventListener("click", corpo._vivo);   // giro 4: un ascoltatore in più a ogni apertura
   corpo._vivo = () => setTimeout(vivo, 0); corpo.addEventListener("click", corpo._vivo);
   corpo.querySelector("#a-budget").oninput = e => { profilo.budget = +e.target.value; corpo.querySelector("#a-o-budget").textContent = euro(profilo.budget); vivo(); };
+  if (corpo.querySelector("#a-impara")) corpo.querySelector("#a-impara").onchange = e => { profilo.impara = e.target.checked; if (!e.target.checked) gusti = null; ricorda(); };
   corpo.querySelector("#a-capospalla").onchange = e => { profilo.conCapospalla = e.target.checked; };
   // alla chiusura: si salva e il camerino si aggiorna; se è cambiato il genere si riparte con un look nuovo
   alChiudere = () => {
@@ -325,7 +477,7 @@ function apriAccount(prima = JSON.stringify(profilo)) {
     if (JSON.stringify(profilo) === prima) return;
     const cambiatoGenere = JSON.parse(prima).genere !== profilo.genere;
     ricorda();
-    if (cambiatoGenere) { outfit = S.outfitVuoto(); bloccati.clear(); vistaAvatar = 0; DATI = null; return entra(); }
+    if (cambiatoGenere) { outfit = S.outfitVuoto(); bloccati.clear(); DATI = null; return entra(); }
     if (!$("s-camerino").hidden) disegna();
     const fuori = S.capiDi(outfit).filter(c => !S.haTaglia(c, profilo));
     toast(fuori.length ? `${fuori.length === 1 ? "Un capo non c'è" : `${fuori.length} capi non ci sono`} nella nuova taglia` : "Salvato");
@@ -334,6 +486,82 @@ function apriAccount(prima = JSON.stringify(profilo)) {
   };
 }
 $("apri-profilo").onclick = () => apriAccount();
+$("accedi").onclick = () => apriAccesso();
+
+// ======================================================================
+// OSPITE E ACCOUNT — l'ospite usa tutto; l'account serve a ritrovare le proprie cose e ad avere più prove
+// ======================================================================
+const htmlConto = () => conto.email ? `<div class="conto"><b translate="no">${esc(conto.email)}</b><small>Look, avatar e taglie sono salvati nel tuo account.</small></div>`
+  : conto.ospite ? `<div class="conto"><b>Stai usando Camerino da ospite</b><small>Look, avatar e taglie sono solo su questo dispositivo.</small><button class="pieno" data-conto="accedi">Accedi o crea un account</button></div>` : "";
+const htmlContoFondo = () => !conto.email ? "" : `<div class="campo"><label class="interruttore"><input type="checkbox" data-conto="notizie" ${conto.notizie ? "checked" : ""}> Ricevi look e novità via email</label></div>
+    <div class="campo"><button class="vuoto" data-conto="esci">Esci</button>
+      <div class="conto-righe"><a class="testo-link" href="${C.indirizzoDati()}" download>Scarica i miei dati</a><button class="testo-link" data-conto="elimina">Elimina l'account</button></div></div>`;
+async function clicConto(b, corpo) {
+  const cosa = b.dataset.conto;
+  if (cosa === "accedi") { chiudiFoglio(); return apriAccesso(); }
+  if (cosa === "notizie") { if (!await C.notizie(b.checked)) { b.checked = !b.checked; toast("Non ci sono riuscito. Riprova."); } return; }
+  if (cosa === "elimina" && !b.dataset.sicuro) { b.dataset.sicuro = 1; b.textContent = "Tocca di nuovo: look, avatar e account si cancellano per sempre"; return; }
+  const fai = alChiudere; alChiudere = null; fai?.();
+  b.disabled = true;
+  const r = await (cosa === "elimina" ? C.elimina() : C.esci());
+  if (!r.ok) { b.disabled = false; return toast(r.messaggio); }
+  for (const k of [CHIAVE, CHIAVE + "-prove", CHIAVE + "-giri", CHIAVE + "-fogli"]) try { localStorage.removeItem(k); } catch {}
+  location.replace(location.pathname);
+}
+const PERCHE = {
+  "": ["Accedi o crea un account", "Ritrovi look, avatar e taglie su ogni dispositivo."],
+  salvato: ["Non perdere i tuoi look", "Ora sono solo su questo dispositivo. Con un account li ritrovi ovunque."],
+  avatar: ["Tieni il tuo avatar", "Da ospite resta 30 giorni. Con un account resta finché lo vuoi tu."],
+  limite: ["Hai finito le generazioni da ospite per oggi", "Iscriviti gratis e continua subito."],
+};
+/** "oggi puoi ancora provare 7 look": lo stesso numero prima e dopo l'iscrizione. */
+const ancora = (tipo, n) => ({ prova: `provare ${n} look`, avatar: `creare ${n} avatar`, vista: `girare l'avatar ${n} volte`, chat: `fare ${n} domande allo stylist` })[tipo];
+/** Un solo campo: l'email. Se l'account c'è si entra, se non c'è nasce. Poi il codice ricevuto. */
+function apriAccesso(motivo = "", limite = null) {
+  if (!conto.ospite || $("foglio2").classList.contains("aperto")) return;
+  const [titolo] = PERCHE[motivo], sotto = limite?.altre && ancora(limite.tipo, limite.altre) ? `Iscriviti gratis: oggi puoi ancora ${ancora(limite.tipo, limite.altre)}.` : PERCHE[motivo][1], corpo = apriFoglio("Account", "", 2);
+  let email = "", notizie = false;
+  const errore = t => { corpo.querySelector("#ac-errore").textContent = tr(t || "Non ci sono riuscito. Riprova."); };
+  const occupato = si => { for (const x of corpo.querySelectorAll("form button, form input")) x.disabled = si; };
+  const passoEmail = () => {
+    corpo.innerHTML = `<form class="accesso" id="ac-form"><h3>${titolo}</h3><p>${sotto}</p>
+      <label><span>Email</span><input type="email" id="ac-email" autocomplete="email" inputmode="email" required value="${esc(email)}"></label>
+      <label class="interruttore"><input type="checkbox" id="ac-notizie" ${notizie ? "checked" : ""}> Voglio ricevere look e novità via email</label>
+      <p class="male" id="ac-errore" role="alert"></p>
+      <button class="pieno">Continua</button>
+      <button type="button" class="vuoto" id="ac-ospite">Resto ospite</button>
+      <p class="note">Ti mandiamo un codice, niente password. Continuando accetti i <a href="${LINGUA === "en" ? "/en/terms.html" : "/termini.html"}" target="_blank">termini</a>. Come usiamo i dati: <a href="${LINGUA === "en" ? "/en" : ""}/privacy.html" target="_blank">privacy</a>.</p></form>`;
+    corpo.querySelector("#ac-ospite").onclick = () => chiudiFoglio(2);
+    corpo.querySelector("#ac-form").onsubmit = async e => {
+      e.preventDefault(); email = corpo.querySelector("#ac-email").value.trim(); notizie = corpo.querySelector("#ac-notizie").checked;
+      occupato(true); const r = await C.chiediCodice(email); occupato(false);
+      if (r.stato === 200) passoCodice(); else errore(r.messaggio);
+    };
+    setTimeout(() => corpo.querySelector("#ac-email")?.focus(), 300);
+  };
+  const passoCodice = () => {
+    corpo.innerHTML = `<form class="accesso" id="ac-form"><h3>Scrivi il codice</h3><p>L'abbiamo mandato a <b translate="no">${esc(email)}</b>. Vale 10 minuti.</p>
+      <label><span>Codice</span><input id="ac-codice" class="codice" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+      <p class="male" id="ac-errore" role="alert"></p><button class="pieno">Entra</button>
+      <p class="note">Non arriva? Guarda nello spam. <button type="button" class="testo-link" id="ac-ancora">Manda un altro codice</button> · <button type="button" class="testo-link" id="ac-cambia">Cambia email</button></p></form>`;
+    const inp = corpo.querySelector("#ac-codice"), form = corpo.querySelector("#ac-form"); inp.focus();
+    inp.oninput = () => { if (inp.value.replace(/\D/g, "").length === 6 && !inp.disabled) form.requestSubmit(); };
+    corpo.querySelector("#ac-cambia").onclick = passoEmail;
+    corpo.querySelector("#ac-ancora").onclick = async () => { const r = await C.chiediCodice(email); r.stato === 200 ? toast("Codice inviato") : errore(r.messaggio); };
+    form.onsubmit = async e => {
+      e.preventDefault(); const codice = inp.value; occupato(true);
+      if (alChiudere) chiudiFoglio(1);
+      const r = await C.verificaCodice(email, codice, notizie);
+      if (r.errore) { occupato(false); inp.value = ""; inp.focus(); return errore(r.messaggio); }
+      chiudiFoglio(2); if (!limite || limite.tipo === "prova") chiudiFoglio(1);      // chat e avatar restano aperti: si riprende da lì
+      const n = r.restano?.[limite?.tipo], fai = limite && ancora(limite.tipo, n);
+      if (!$("s-camerino").hidden && DATI) disegnaPalco();
+      if (fai) return n ? toast(`${r.nuovo ? "Account creato" : "Bentornato"}. Oggi puoi ancora ${fai}`, limite.tipo === "prova" && !$("s-camerino").hidden ? () => provaLook() : null, "Prova il look") : toast(FINITE);
+      toast(r.nuovo ? "Account creato. I tuoi look sono al sicuro" : "Bentornato. Look e avatar sono qui");
+    };
+  };
+  passoEmail();
+}
 
 // ======================================================================
 // CAMERINO — l'avatar a tutto schermo, i capi del look di fianco
@@ -370,7 +598,7 @@ function fotoStili(d, g) {
     const l = capi.filter(c => S.stiliDi(c, d.negozi).has(k) && (TIPICO[k] || (() => true))(c)
       && (["Rock", "Streetwear", "Sportivo"].includes(k) || !["Rock", "Streetwear", "Sportivo"].includes(d.negozi[c.n].stile)) && !/dot|spot|pois|polka|moucheti/i.test(c.t + " " + (k === "Vintage" ? "" : c.k || "") + " " + (c.v || "")));
     if (!l.length) continue;
-    out[k] = l.sort((a, b) => S.stiliDi(a, d.negozi).size - S.stiliDi(b, d.negozi).size || hash(a.h) - hash(b.h))[0];
+    out[k] = l.sort((a, b) => S.stiliDi(a, d.negozi).size - S.stiliDi(b, d.negozi).size || hash(a.h) - hash(b.h)).slice(0, 4);   // le altre tre: riserva se la foto non c'è più
   }
   return out;
 }
@@ -390,6 +618,7 @@ async function carica(g) {
 }
 async function entra() {
   mostra("s-camerino");
+  visteDi(foglioCorpo(avatarPerServer()));      // le quattro viste dell'avatar si preparano subito, mentre arrivano i capi
   if (DATI && genereDati !== profilo.genere) DATI = null;
   if (!DATI) {
     $("budget").innerHTML = ""; disegnaPalco(profilo.genere === "u" ? "Preparo i capi nella tua taglia…" : "Preparo i capi nella tua taglia…");
@@ -410,7 +639,7 @@ async function entra() {
   }
   if (!S.capiDi(outfit).length) await componi(false);
   else disegna();
-  if (!profilo.guidaVista) { profilo.guidaVista = true; ricorda(); setTimeout(() => apriGuida(0), 700); }
+  if (!profilo.guidaVista) setTimeout(() => { if (!profilo.guidaVista && !$("s-camerino").hidden) apriGuida(); }, 1100);
 }
 
 /** Compone (o ricompone) tenendo i capi bloccati, poi controlla sul sito dei marchi che la taglia ci sia davvero. */
@@ -442,7 +671,7 @@ async function componi(avvisa = true, verso = null) {
   }
   outfit = r.outfit; manca = r.manca; largo = r.largo.filter(p => outfit[p]); fuoriPal = r.fuoriPalette.filter(p => outfit[p]);
   for (const c of S.capiDi(outfit)) { recenti.add(S.chiave(c)); } if (recenti.size > 24) recenti = new Set([...recenti].slice(-24));
-  disegna(); ricorda();
+  entrataDa = performance.now(); disegna(); ricorda(); C.registra("proposto", S.capiDi(outfit).map(S.chiave), contesto({ verso }), profilo.genere);
   const DETTO = { elegante: "Look più elegante", casual: "Look più casual", risparmio: `Look da ${euro(S.totale(outfit))}` };
   if (avvisa && S.capiDi(prima).length) toast(DETTO[verso] || "Nuovo look", () => { outfit = prima; manca = []; largo = []; fuoriPal = []; disegna(); ricorda(); });
   // verifica dal vivo: un capo esaurito o sparito viene sostituito, senza sforare
@@ -477,11 +706,7 @@ const CUORE = `<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-
 const FIGURA = `<svg viewBox="0 0 24 24"><circle cx="12" cy="6" r="3"/><path d="M12 9v7M8 12h8M12 16l-3 5M12 16l3 5"/></svg>`;
 const LENTE = `<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8.5v5M8.5 11h5"/></svg>`;
 const MANDA = `<svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/></svg>`;
-/** Le viste dell'avatar: [indirizzo, a specchio]. Quello base si gira trascinando; un avatar scelto o creato ha una vista sola. */
 const avatarScelto = () => profilo.avatar && profilo.avatar.genere === profilo.genere ? profilo.avatar : null;
-const viste = () => avatarScelto() ? [[avatarScelto().url, 0]] : profilo.genere === "u"
-  ? [["../img/avatar_uomo_front.jpg", 0], ["../img/avatar_uomo_side.jpg", 0], ["../img/avatar_uomo_side.jpg", 1]]
-  : [["../img/avatar_front.jpg", 0], ["../img/avatar_side.jpg?v=2", 0], ["../img/avatar_back.jpg?v=2", 0], ["../img/avatar_side.jpg?v=2", 1]];
 /** L'indirizzo pubblico dell'avatar di fronte, quello che riceve il server. */
 const avatarPerServer = () => avatarScelto()?.url || BASE_AVATAR + (profilo.genere === "u" ? "avatar_uomo_front.jpg" : "avatar_front.jpg");
 
@@ -496,7 +721,10 @@ function disegna() {
   const m = S.mancanti(outfit), nomi = m.map(p => ({ sopra: "il sopra", sotto: "il sotto", scarpe: "le scarpe" })[p]);
   let avviso = "";
   let serve = 0;
-  if (m.length && manca.length) {
+  const nomeP = x => ({ sopra: "il sopra", sotto: "il sotto", scarpe: "le scarpe", abito: "l'abito" }[x.posto] || S.NOME_POSTO[x.posto].toLowerCase());
+  const assenti = manca.filter(x => !Number.isFinite(x.daEuro));      // nella taglia non c'è proprio niente: alzare il budget non serve
+  if (m.length && assenti.length) avviso = `Nella tua taglia oggi non trovo ${assenti.map(nomeP).join(" e ")}. Prova un'altra taglia dal profilo o scegli dal reparto in Scopri.`;
+  else if (m.length && manca.length) {
     // quanto serve davvero per chiudere il look, coi capi già scelti: un numero vero e un pulsante per usarlo
     serve = Math.ceil((tot + manca.reduce((t, x) => t + x.daEuro, 0)) / 10) * 10;
     avviso = `Con ${euro(profilo.budget)} il look non si chiude: nella tua taglia ${manca.map(x => `${{ sopra: "il sopra", sotto: "il sotto", scarpe: "le scarpe", abito: "l'abito" }[x.posto] || S.NOME_POSTO[x.posto].toLowerCase()} parte da ${euro(x.daEuro)}`).join(", ")}. Servono almeno ${euro(serve)}.`;
@@ -554,45 +782,52 @@ async function componiMancanti() {
 
 // Look | Avatar: il look si vede subito con le foto vere dei capi, gratis; l'avatar vestito arriva con "Prova il look" (giro 1, B1)
 let modoPalco = "look", chiavePalco = null;
+// su computer c'è posto per tutto: avatar e capi stanno insieme, senza il pulsante Look | Avatar
+const COMPUTER = matchMedia("(min-width: 960px)");
+COMPUTER.addEventListener("change", () => { if (!$("s-camerino").hidden && DATI) disegnaPalco(); });
+let entrataDa = -1e9;      // quando è arrivato l'ultimo look: i capi entrano uno dopo l'altro
 function disegnaPalco(messaggio) {
   if (messaggio) { $("palco").innerHTML = `<div class="riquadro" style="position:absolute;inset:0;height:auto;border:0;background:none"><div class="solo-testo">${esc(messaggio)}</div></div>`; return; }
-  const vv = viste(), k = chiaveLook(), foto_ = prove[k], conLook = !!(foto_ && vestito), completo = !S.mancanti(outfit).length;
+  const k = chiaveLook(), foto_ = prove[k], conLook = !!(foto_ && vestito), completo = !S.mancanti(outfit).length;
   if (k !== chiavePalco) { chiavePalco = k; if (inCorso !== k) modoPalco = foto_ ? "avatar" : "look"; }
   const segmenti = `<div class="segmenti" role="group" aria-label="Vista"><button data-modo="look" aria-pressed="${modoPalco === "look"}">Look</button><button data-modo="avatar" aria-pressed="${modoPalco === "avatar"}">Avatar</button></div>`;
   const giaSalvato_ = salvati.some(s => s.capi.join() === S.capiDi(outfit).map(S.chiave).join());
-  if (modoPalco === "look") {
+  let tavolaCapi = "";
+  if (modoPalco === "look" || COMPUTER.matches) {
+    const passati = performance.now() - entrataDa, entra_ = passati < 1200;
     const postiL = outfit.abito ? ["capospalla", "abito", "scarpe"] : ["capospalla", "sopra", "sotto", "scarpe"];
     const vis = postiL.filter(p => outfit[p] || p !== "capospalla" || profilo.conCapospalla);
-    const tessere = vis.map(p => {
+    const tessere = vis.map((p, i) => {
       const c = outfit[p];
       if (!c) return `<button class="pezzo libero" data-cambia="${p}"><span class="pezzo-foto">+</span><span class="pezzo-testo"><small>${S.NOME_POSTO[p]}</small><b>Scegli</b></span></button>`;
-      return `<div class="pezzo-box ${p}"><button class="scambia" data-scambia="${p}" aria-label="Un altro capo: ${S.NOME_POSTO[p].toLowerCase()}">↻</button><button class="pezzo ${p}" data-apri="${p}" aria-label="${S.NOME_POSTO[p]}: ${esc(c.t)}, ${euro(c.e)}"><span class="pezzo-foto"><span class="posto">${S.nomeCapo(c, p)}</span><img src="${foto(c, 420)}" alt="">${bloccati.has(p) ? `<span class="lucchetto">${LUCCHETTO}</span>` : ""}</span>
+      return `<div class="pezzo-box ${p}${entra_ ? " entra" : ""}"${entra_ ? ` style="animation-delay:${Math.round(i * 130 - passati)}ms"` : ""}><button class="scambia" data-scambia="${p}" aria-label="Un altro capo: ${S.NOME_POSTO[p].toLowerCase()}">↻</button><button class="pezzo ${p}" data-apri="${p}" aria-label="${S.NOME_POSTO[p]}: ${esc(c.t)}, ${euro(c.e)}"><span class="pezzo-foto"><span class="posto">${S.nomeCapo(c, p)}</span><img src="${foto(c, 420)}" alt="">${bloccati.has(p) ? `<span class="lucchetto">${LUCCHETTO}</span>` : ""}</span>
         <span class="pezzo-testo"><small translate="no">${esc(negozio(c).nome)}</small><b>${euro(c.e)}</b></span></button></div>`;
     }).join("");
-    const pillolaL = !SERVER ? "" : inCorso === k ? `<span class="pillola">Sto vestendo l'avatar…</span>`
+    tavolaCapi = `<div class="tavola-look n${vis.length}">${tessere}</div>`;
+  }
+  if (modoPalco === "look" && !COMPUTER.matches) {
+    const pillolaL = !SERVER ? "" : inCorso === k ? pillolaVesto()
       : foto_ ? `<button class="pillola" data-modo="avatar">Vedilo addosso</button>`
+      : completo && proveFinite() ? `<span class="pillola finite">${FINITE}</span>`
       : completo ? `<button class="pillola nera" id="prova">Prova addosso</button>` : `<span class="pillola">Completa il look per provarlo</span>`;
     palcoOra = { look: true };
-    $("palco").innerHTML = `${segmenti}<div class="tavola-look n${vis.length}">${tessere}</div>${pillolaL}
+    $("palco").innerHTML = `${segmenti}${tavolaCapi}${pillolaL}
       <div class="attrezzi"><button class="icona" id="salva" aria-label="Salva questo look" aria-pressed="${giaSalvato_}">${CUORE}</button><button class="icona" id="condividi" aria-label="Condividi questo look">${MANDA}</button></div>`;
     return;
   }
-  // quale immagine: l'avatar base senza look ha già le sue viste (gratis, si gira trascinando); gli altri si girano con le frecce
-  const base = !conLook && !avatarScelto();
-  const fronte = conLook ? foto_ : avatarScelto()?.url;
-  let src, specchio = 0, attesa = inCorso === k;
-  if (base) [src, specchio] = vv[vistaAvatar % vv.length];
-  else {
-    if (vistaGiro && !giri[fronte + "|" + GIRI[vistaGiro]] && girando !== fronte + "|" + GIRI[vistaGiro]) vistaGiro = 0;   // look o avatar cambiato: si torna davanti
-    const vista = GIRI[vistaGiro], girata = vistaGiro ? giri[fronte + "|" + vista] : fronte;
-    src = girata || fronte; if (!girata) attesa = true;
-  }
-  palcoOra = { src, specchio, fronte, base };
-  if (!base && fronte && modoPalco === "avatar") preparaViste(fronte);     // anche per prove/avatar fatti prima (le viste restano 30 giorni sul server)
+  // quale immagine: il foglio del look (o del corpo) tagliato in quattro viste; finché non c'è si vede l'avatar di fronte
+  const avatarUrl = avatarPerServer(), fronteAvatar = avatarScelto()?.url || `../img/${profilo.genere === "u" ? "avatar_uomo_front" : "avatar_front"}.jpg`;
+  const foglio = conLook ? foto_ : foglioCorpo(avatarUrl), vv = visteDi(foglio);
+  if (!conLook && avatarScelto() && !foglioCorpo(avatarUrl) && modoPalco === "avatar") chiediFoglio(avatarUrl);   // avatar creato prima del 22/12: i suoi lati
+  const n = vv?.viste.length || 1, vista = vistaN % n;
+  const src = vv ? vv.viste[vista] : conLook ? fronteAvatar : fronteAvatar, attesa = inCorso === k || (conLook && !vv);
+  const preparando = !vv && !conLook && !!inArrivo[avatarUrl];
+  palcoOra = { src, n };
   const pillola = !SERVER ? `<button class="pillola" id="info-prova">I capi sull'avatar arrivano presto</button>`
-    : inCorso === k ? `<span class="pillola">Sto vestendo l'avatar…</span>`
-    : girando ? `<span class="pillola">Sto girando l'avatar…</span>`
+    : inCorso === k ? pillolaVesto()
+    : correggendo === k ? `<span class="pillola" role="status">Correggo un dettaglio…</span>`
     : foto_ ? `<button class="pillola" id="vista-look">${vestito ? "Vedi senza il look" : "Vedi con il look"}</button>`
+    : completo && proveFinite() ? `<span class="pillola finite">${FINITE}</span>`
     : completo ? `<button class="pillola nera" id="prova">Prova il look</button>`
     : `<span class="pillola">Completa il look per provarlo</span>`;
   const posti = outfit.abito ? ["capospalla", "abito", "scarpe"] : ["capospalla", "sopra", "sotto", "scarpe"];
@@ -602,23 +837,21 @@ function disegnaPalco(messaggio) {
     return `<button class="casella ${p}" data-apri="${p}" aria-label="${S.NOME_POSTO[p]}: ${esc(c.t)}"><img src="${foto(c, 160)}" alt="">${bloccati.has(p) ? `<span class="lucchetto">${LUCCHETTO}</span>` : ""}<small>${S.NOME_POSTO[p]}</small></button>`;
   }).join("");
   const giaSalvato = salvati.some(s => s.capi.join() === S.capiDi(outfit).map(S.chiave).join());
-  const nomeVista = base ? null : NOME_GIRO[GIRI[vistaGiro]];
-  const frecce = base ? (vv.length > 1 ? `<div class="giro"><button class="icona" id="gira-sx" aria-label="Gira a sinistra">‹</button><span class="punti-giro">${vv.map((_, i) => `<i class="${i === vistaAvatar % vv.length ? "ora" : ""}"></i>`).join("")}</span><button class="icona" id="gira-dx" aria-label="Gira a destra">›</button></div>` : "")
-    : SERVER ? `<div class="giro"><button class="icona" id="gira-sx" aria-label="Gira a sinistra" ${girando ? "disabled" : ""}>‹</button><span class="nome-vista">${nomeVista}</span><button class="icona" id="gira-dx" aria-label="Gira a destra" ${girando ? "disabled" : ""}>›</button>${(vistaGiro && giri[fronte + "|" + GIRI[vistaGiro]]) || (!vistaGiro && conLook) ? `<button class="piccolo rifai" id="rifai" ${girando || inCorso ? "disabled" : ""}>Rifai</button>` : ""}</div>` : "";
-  $("palco").innerHTML = `${segmenti}<div class="tela"><img class="avatar${specchio ? " specchio" : ""}${attesa ? " attesa" : ""}" src="${esc(src)}" alt="${conLook ? "L'avatar con il look" : "Avatar"}" draggable="false"></div>
+  const rifai = conLook && SERVER ? `<button class="piccolo rifai" id="rifai" ${inCorso ? "disabled" : ""}>Rifai</button>` : "";
+  const frecce = n > 1 ? `<div class="giro"><button class="icona" id="gira-sx" aria-label="Gira a sinistra">‹</button><span class="nome-vista">${NOME_GIRO[vista]}</span><button class="icona" id="gira-dx" aria-label="Gira a destra">›</button>${rifai}</div>`
+    : preparando ? `<div class="giro"><button class="icona" disabled aria-label="Gira a sinistra">‹</button><span class="nome-vista">Preparo i lati…</span><button class="icona" disabled aria-label="Gira a destra">›</button></div>`
+    : rifai ? `<div class="giro">${rifai}</div>` : "";
+  $("palco").innerHTML = `${COMPUTER.matches ? "" : segmenti}<div class="tela"><img class="avatar${attesa ? " attesa" : ""}" src="${esc(src)}" alt="${conLook ? "L'avatar con il look" : "Avatar"}" draggable="false"></div>
     ${pillola}
-    <div class="colonna">${caselle}</div>
+    ${COMPUTER.matches ? tavolaCapi : `<div class="colonna">${caselle}</div>`}
     <div class="attrezzi"><button class="icona" id="salva" aria-label="Salva questo look" aria-pressed="${giaSalvato}">${CUORE}</button><button class="icona" id="condividi" aria-label="Condividi questo look">${MANDA}</button><button class="icona" id="cambia-avatar" aria-label="Cambia avatar">${FIGURA}</button><button class="icona" id="zoom" aria-label="Ingrandisci">${LENTE}</button></div>
     ${frecce}`;
 }
 let palcoOra = {};
-/** Una freccia: l'avatar base passa alla vista dopo; gli altri chiedono la vista al server se non c'è ancora. */
+/** Una freccia: la vista dopo, subito (sono già tutte nel telefono). */
 function frecciaGiro(verso) {
-  if (palcoOra.base) { const n = viste().length; vistaAvatar = ((vistaAvatar + verso) % n + n) % n; return disegnaPalco(); }
-  if (girando) return;
-  vistaGiro = ((vistaGiro + verso) % 4 + 4) % 4;
-  const vista = GIRI[vistaGiro];
-  if (vistaGiro && !giri[palcoOra.fronte + "|" + vista]) gira(palcoOra.fronte, vista); else disegnaPalco();
+  if (palcoOra.n < 2) return;
+  vistaN = ((vistaN + verso) % palcoOra.n + palcoOra.n) % palcoOra.n; disegnaPalco();
 }
 
 // ---------- zoom con due dita (Andrea, 18/11: "come si fa con una foto, con qualsiasi cosa sui telefoni") ----------
@@ -681,7 +914,7 @@ function pizzico(contenitore, bersaglio) {
 const zoomGrande = pizzico($("zoom-vista"), () => $("zoom-vista").querySelector(".tela"));
 function apriZoom() {
   const z = $("zoom-vista"), im = z.querySelector("img");
-  im.src = palcoOra.src; im.className = palcoOra.specchio ? "specchio" : ""; z.hidden = false; zoomGrande.azzera();
+  im.src = palcoOra.src; im.className = ""; z.hidden = false; zoomGrande.azzera();
 }
 $("zoom-vista").querySelector("button").onclick = () => { $("zoom-vista").hidden = true; };
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("zoom-vista").hidden = true; });
@@ -689,12 +922,12 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") $("zoom-vist
 const zoomPalco = pizzico($("palco"), () => $("palco").querySelector(".tela"));
 // girare l'avatar trascinando; un tocco fermo sulle caselle le apre
 let presa = null;
-$("palco").addEventListener("pointerdown", e => { if (e.target.closest("button") || !palcoOra.base || viste().length < 2 || zoomPalco.zoomato() || zoomPalco.dita() > 1) { presa = null; $("palco").classList.remove("gira"); return; } presa = { x: e.clientX, passi: 0 }; $("palco").classList.add("gira"); $("palco").setPointerCapture(e.pointerId); });
+$("palco").addEventListener("pointerdown", e => { if (e.target.closest("button") || !(palcoOra.n > 1) || zoomPalco.zoomato() || zoomPalco.dita() > 1) { presa = null; $("palco").classList.remove("gira"); return; } presa = { x: e.clientX, passi: 0 }; $("palco").classList.add("gira"); $("palco").setPointerCapture(e.pointerId); });
 $("palco").addEventListener("pointermove", e => {
   if (!presa) return;
   if (zoomPalco.dita() > 1 || zoomPalco.zoomato()) { presa = null; $("palco").classList.remove("gira"); return; }
   const passi = Math.trunc((e.clientX - presa.x) / 55);
-  if (passi !== presa.passi) { const n = viste().length; vistaAvatar = ((vistaAvatar - (passi - presa.passi)) % n + n) % n; presa.passi = passi; disegnaPalco(); }
+  if (passi !== presa.passi) { const n = palcoOra.n; vistaN = ((vistaN - (passi - presa.passi)) % n + n) % n; presa.passi = passi; disegnaPalco(); }
 });
 for (const ev of ["pointerup", "pointercancel"]) $("palco").addEventListener(ev, () => { presa = null; $("palco").classList.remove("gira"); });
 $("palco").addEventListener("click", e => {
@@ -708,11 +941,11 @@ $("palco").addEventListener("click", e => {
   else if (b.dataset.scambia) scambia(b.dataset.scambia);
   else if (b.id === "prova") { modoPalco = "avatar"; provaLook(); }
   else if (b.id === "cambia-avatar") apriAvatar();
-  else if (b.id === "vista-look") { vestito = !vestito; vistaAvatar = 0; vistaGiro = 0; disegnaPalco(); }
+  else if (b.id === "vista-look") { vestito = !vestito; disegnaPalco(); }
   else if (b.id === "gira-sx") frecciaGiro(-1);
   else if (b.id === "gira-dx") frecciaGiro(1);
   else if (b.id === "zoom") apriZoom();
-  else if (b.id === "rifai") { if (vistaGiro) gira(palcoOra.fronte, GIRI[vistaGiro], true); else provaLook(true); }
+  else if (b.id === "rifai") provaLook(true);
 });
 $("altro").onclick = () => componi(true);
 $("direzioni").onclick = e => { const b = e.target.closest("[data-verso]"); if (b && DATI) componi(true, b.dataset.verso); };
@@ -725,7 +958,7 @@ function scambia(p) {
   const lista = S.alternative(DATI.capi, ctx(), outfit, p, entro).filter(c => c.e <= entro && !S.fuoriStagione(c, profilo.freddo) && S.chiave(c) !== S.chiave(ora)).slice(0, 12);
   if (!lista.length) return toast("Non ho altro nel budget per questo capo");
   const c = lista[(giriScambio[p] = ((giriScambio[p] ?? -1) + 1) % lista.length)];
-  const prima = outfit; outfit = S.metti(outfit, c).outfit; bloccati.delete(p); ricorda(); disegna();
+  const prima = outfit; outfit = S.metti(outfit, c).outfit; bloccati.delete(p); ricorda(); disegna(); segnaScelta("scambiato", [ora]);
   const d = Math.round(c.e - ora.e);
   toast(`${S.NOME_POSTO[p]}: ${d === 0 ? "stesso prezzo" : (d > 0 ? "+" : "−") + euro(Math.abs(d))}`, () => { outfit = prima; ricorda(); disegna(); });
 }
@@ -734,7 +967,7 @@ function indossa(capo) {
   const prima = outfit, r = S.metti(outfit, capo);
   outfit = r.outfit; manca = []; largo = []; fuoriPal = [];
   for (const p of [...bloccati]) if (!outfit[p]) bloccati.delete(p);
-  ricorda(); disegna();
+  ricorda(); disegna(); segnaScelta("indossato", [capo]);
   const tolti = r.tolti.filter(t => S.postoDi(t) !== S.postoDi(capo));
   toast(tolti.length ? `Aggiunto. Via ${tolti.map(t => S.NOME_POSTO[S.postoDi(t)].toLowerCase()).join(" e ")}` : "Aggiunto", () => { outfit = prima; ricorda(); disegna(); });
 }
@@ -743,7 +976,10 @@ function indossa(capo) {
 function salva() {
   const capi = S.capiDi(outfit).map(S.chiave); if (!capi.length) return;
   const i = salvati.findIndex(s => s.capi.join() === capi.join());
-  if (i >= 0) { salvati.splice(i, 1); toast("Tolto dai salvati"); } else { salvati.unshift({ capi, quando: Date.now() }); toast("Salvato"); }
+  if (i >= 0) { salvati.splice(i, 1); toast("Tolto dai salvati"); } else {
+    salvati.unshift({ capi, quando: Date.now() }); segnaScelta("salvato", S.capiDi(outfit));
+    if (conto.ospite && [1, 5, 15].includes(salvati.length)) toast("Salvato su questo dispositivo", () => apriAccesso("salvato"), "Crea account"); else toast("Salvato");
+  }
   ricorda(); disegnaPalco();
 }
 // Salvati: look e capi. I look dicono il totale di adesso e se un capo non c'è più nella tua taglia (giro 1, G1–G2)
@@ -763,7 +999,8 @@ function apriSalvati() {
   const vuoto = schedaSalvati === "look"
     ? `<div class="niente"><p>Qui ritrovi i look che ti piacciono. Nel camerino tocca il cuore per salvarne uno.</p><button class="vuoto" data-vai="camerino">Vai al camerino</button></div>`
     : `<div class="niente"><p>Qui metti da parte i singoli capi: apri un capo e tocca "Salva il capo".</p><button class="vuoto" data-vai="scopri">Vai a Scopri</button></div>`;
-  const corpo = apriFoglio("Salvati", `<div class="segmenti-foglio" role="group"><button data-scheda="look" aria-pressed="${schedaSalvati === "look"}">Look · ${salvati.length}</button><button data-scheda="capi" aria-pressed="${schedaSalvati === "capi"}">${capi.length === 1 ? "Capo" : "Capi"} · ${capi.length}</button></div>
+  const invito = conto.ospite && salvati.length + capiSalvati.length ? `<p class="invito"><span>Salvati solo su questo dispositivo.</span> <button class="testo-link" data-accesso="salvato">Crea un account</button></p>` : "";
+  const corpo = apriFoglio("Salvati", `${invito}<div class="segmenti-foglio" role="group"><button data-scheda="look" aria-pressed="${schedaSalvati === "look"}">Look · ${salvati.length}</button><button data-scheda="capi" aria-pressed="${schedaSalvati === "capi"}">${capi.length === 1 ? "Capo" : "Capi"} · ${capi.length}</button></div>
     ${schedaSalvati === "look" ? (look || vuoto) : (griglia || vuoto)}`);
   // taglie dal vivo per ogni look salvato: un capo finito nella tua taglia si dice, con "Cambia"
   if (schedaSalvati === "look") salvati.forEach(async (s, i) => {
@@ -782,6 +1019,7 @@ function apriSalvati() {
   };
   corpo.onclick = e => {
     const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.accesso) return apriAccesso(b.dataset.accesso);
     if (b.dataset.scheda) { schedaSalvati = b.dataset.scheda; return apriSalvati(); }
     if (b.dataset.vai) { chiudiFoglio(); if (b.dataset.vai === "scopri") { mostra("s-scopri"); scopri(); } else { mostra("s-camerino"); disegna(); } return; }
     if (b.dataset.capo) { const c = INDICE.get(b.dataset.capo); if (c) apriScheda(c, 2, schedaSalvati === "look"); return; }
@@ -801,7 +1039,7 @@ function apriSalvati() {
 /** Il cuore di un singolo capo (nella scheda). */
 function salvaCapo(c, bottone) {
   const k = S.chiave(c), i = capiSalvati.indexOf(k);
-  if (i >= 0) capiSalvati.splice(i, 1); else capiSalvati.unshift(k);
+  if (i >= 0) capiSalvati.splice(i, 1); else { capiSalvati.unshift(k); segnaScelta("salvato-capo", [INDICE.get(k)]); }
   ricorda(); bottone.setAttribute("aria-pressed", i < 0); bottone.lastChild.textContent = i < 0 ? " Salvato" : " Salva il capo";
   toast(i < 0 ? "Capo salvato" : "Tolto dai salvati");
 }
@@ -1153,7 +1391,9 @@ async function verifica(c) {
   vive.set(k, { quando: Date.now(), esito });
   return esito;
 }
-const linkCapo = (c, e) => `https://${negozio(c).dominio}/products/${c.h}${e?.variante ? "?variant=" + e.variante : ""}`;
+const linkCapo = (c, e) => conAffiliazione(negozio(c).dominio, `https://${negozio(c).dominio}/products/${c.h}${e?.variante ? "?variant=" + e.variante : ""}`);
+// chi apre il sito del negozio per comprare: la scelta che vale di più
+const notaAffiliati = capi => capi.some(c => affiliato(negozio(c).dominio)) ? `<p class="note">Se compri da questi link il negozio può riconoscerci una commissione. Il prezzo per te non cambia.</p>` : "";
 function fraseTaglia(c, e) {
   const mia = S.tagliaPer(profilo, c);
   return { ok: `<span class="bene">${e.unica ? "Taglia unica" : mia} disponibile</span>`, esaurita: `<span class="male">${mia} esaurita</span>`,
@@ -1185,6 +1425,7 @@ async function apriScheda(c, livello = 1, sola = false) {
   const q = id => corpo.querySelector(id);
   // lo zoom vale sulla foto che si sta guardando
   q("#sc-galleria").querySelectorAll(".foto").forEach(f => pizzico(f, () => f.querySelector("img")));
+  q("#sc-sito").addEventListener("click", () => segnaScelta("comprato", [c], { da: "scheda" }));
   if (q("#sc-metti")) q("#sc-metti").onclick = () => { chiudi(); mostra("s-camerino"); indossa(c); };
   q("#sc-salva").onclick = () => salvaCapo(c, q("#sc-salva"));
   // abbinamenti: un capo per ogni altro posto, scelti dalle stesse regole del camerino (taglia, stile, colori, stagione)
@@ -1204,8 +1445,8 @@ async function apriScheda(c, livello = 1, sola = false) {
   }
   if (dentro) {
     q("#sc-cambia").onclick = () => apriCambia(p);
-    q("#sc-blocca").onclick = () => { bloccati.has(p) ? bloccati.delete(p) : bloccati.add(p); ricorda(); disegnaPalco(); q("#sc-blocca").setAttribute("aria-pressed", bloccati.has(p)); q("#sc-blocca").textContent = bloccati.has(p) ? "Bloccato" : "Blocca"; if (bloccati.has(p)) toast("Resta quando chiedi un nuovo look"); };
-    q("#sc-togli").onclick = () => { const prima = outfit; outfit = S.togli(outfit, p); bloccati.delete(p); ricorda(); disegna(); chiudi(); toast("Tolto", () => { outfit = prima; ricorda(); disegna(); }); };
+    q("#sc-blocca").onclick = () => { bloccati.has(p) ? bloccati.delete(p) : (bloccati.add(p), segnaScelta("bloccato", [c])); ricorda(); disegnaPalco(); q("#sc-blocca").setAttribute("aria-pressed", bloccati.has(p)); q("#sc-blocca").textContent = bloccati.has(p) ? "Bloccato" : "Blocca"; if (bloccati.has(p)) toast("Resta quando chiedi un nuovo look"); };
+    q("#sc-togli").onclick = () => { const prima = outfit; outfit = S.togli(outfit, p); bloccati.delete(p); ricorda(); disegna(); segnaScelta("tolto", [c]); chiudi(); toast("Tolto", () => { outfit = prima; ricorda(); disegna(); }); };
   }
   const e = await verifica(c);
   if (!q("#sc-taglie")) return;
@@ -1303,7 +1544,8 @@ async function apriCompra() {
         ${negozio(c).ue ? "" : `<div class="stato male">Da fuori UE: possibili dazi alla consegna.</div>`}
         <a class="pieno" id="go-${i}" href="${linkCapo(c)}" target="_blank" rel="noopener">Compra su ${esc(negozio(c).dominio.replace(/^www\./, ""))} ↗</a></div></div>`).join("") +
     `<div class="totale"><span>Totale</span><span>${euro(S.totale(outfit))}</span></div>
-     <p class="note">Ogni capo si compra sul sito del suo marchio, con la taglia già scelta. Spedizione e resi sono i loro.</p>`);
+     <p class="note">Ogni capo si compra sul sito del suo marchio, con la taglia già scelta. Spedizione e resi sono i loro.</p>${notaAffiliati(capi)}`);
+  capi.forEach((c, i) => corpo.querySelector(`#go-${i}`).addEventListener("click", e => { if (e.currentTarget.href) segnaScelta("comprato", [c], { da: "look" }); }));
   capi.forEach(async (c, i) => {
     const e = await verifica(c), st = corpo.querySelector(`#st-${i}`); if (!st) return;
     st.innerHTML = fraseTaglia(c, e);
@@ -1427,7 +1669,7 @@ $("c-filtri").onclick = e => {
 };
 $("c-griglia").onclick = e => {
   const cu = e.target.closest("[data-cuore]");
-  if (cu) { const k = cu.dataset.cuore, i = capiSalvati.indexOf(k); if (i >= 0) capiSalvati.splice(i, 1); else capiSalvati.unshift(k); ricorda();
+  if (cu) { const k = cu.dataset.cuore, i = capiSalvati.indexOf(k); if (i >= 0) capiSalvati.splice(i, 1); else { capiSalvati.unshift(k); segnaScelta("salvato-capo", [INDICE.get(k)]); } ricorda();
     cu.setAttribute("aria-pressed", i < 0); cu.setAttribute("aria-label", i < 0 ? "Togli dai salvati" : "Salva il capo"); toast(i < 0 ? "Capo salvato" : "Tolto dai salvati"); return; }
   if (e.target.closest("[data-filtri='via']")) { Object.assign(filtriScopri, nuoviFiltri(), { ordina: filtriScopri.ordina }); return scopri(); }
   if (e.target.closest("[data-t]")) { soloTaglia = false; return scopri(); }
@@ -1437,12 +1679,12 @@ $("c-griglia").onclick = e => {
 // IL TUO AVATAR — modelli pronti, dalla tua foto, personaggio inventato
 // ======================================================================
 // nomi che dicono com'è il modello (giro 1, F1: "Modello 1, 2, 3" non diceva nulla)
-const MODELLI = { d: [["avatar_front", "Rossa, capelli lunghi"], ["avatar_mod_d1", "Castana, liscia"], ["avatar_mod_d2", "Ricci, curvy"], ["avatar_mod_d3", "Bionda, capelli raccolti"]],
-  u: [["avatar_uomo_front", "Castano, barba"], ["avatar_mod_u1", "Biondo"], ["avatar_mod_u2", "Rasato"], ["avatar_mod_u3", "Ricci"]] };
+const MODELLI = { d: [["avatar_front", "Rossa, capelli lunghi"], ["avatar_mod_d1", "Castana, liscia"], ["avatar_mod_d2", "Ricci, curvy"], ["avatar_mod_d3", "Bionda, capelli raccolti"], ["avatar_mod_d4", "Ricci corti, abbondante"], ["avatar_mod_d5", "Con il velo"]],
+  u: [["avatar_uomo_front", "Castano, barba"], ["avatar_mod_u1", "Biondo"], ["avatar_mod_u2", "Rasato"], ["avatar_mod_u3", "Ricci"], ["avatar_mod_u4", "Barba, abbondante"]] };
 const OPZ = {
   tipo: [["umano", "Umano"], ["alieno", "Alieno"], ["animale", "Animale"], ["robot", "Robot"], ["elfo", "Elfo"]],
   animale: [["gatto", "Gatto"], ["volpe", "Volpe"], ["orso", "Orso"], ["coniglio", "Coniglio"], ["lupo", "Lupo"], ["panda", "Panda"], ["leone", "Leone"], ["cane", "Cane"]],
-  corpo: [["esile", "Esile"], ["media", "Media"], ["robusta", "Robusta"], ["morbida", "Morbida"]],
+  corpo: [["esile", "Esile"], ["media", "Media"], ["robusta", "Robusta"], ["morbida", "Morbida"], ["abbondante", "Abbondante"], ["molto_abbondante", "Molto abbondante"]],
   capelli: [["corti", "Corti"], ["lunghi", "Lunghi"], ["ricci", "Ricci"], ["raccolti", "Raccolti"], ["rasati", "Rasati"], ["nessuno", "Nessuno"]],
   tinta: [["nero", "Neri"], ["castano", "Castani"], ["biondo", "Biondi"], ["rosso", "Rossi"], ["grigio", "Grigi"], ["pastello", "Rosa"]],
   stile: [["realistico", "Realistico"], ["cartone", "Cartone"], ["fumetto", "Fumetto"]],
@@ -1456,35 +1698,39 @@ const SU = {
   capelli: [["cortissimi", "Cortissimi"], ["corti", "Corti"], ["medi", "Medi"], ["lunghi", "Lunghi"], ["raccolti", "Raccolti"], ["rasati", "Rasati"]],
   tinta: [["nero", "Neri"], ["castano_scuro", "Castano scuro"], ["castano", "Castani"], ["biondo_scuro", "Biondo scuro"], ["biondo", "Biondi"], ["platino", "Platino"], ["rosso", "Rossi"], ["grigio", "Grigi"], ["bianco", "Bianchi"]],
   ricci: [["lisci", "Lisci"], ["mossi", "Mossi"], ["ricci", "Ricci"], ["afro", "Afro"]],
-  corpo: [["esile", "Esile"], ["media", "Media"], ["atletica", "Atletica"], ["robusta", "Robusta"], ["morbida", "Morbida"]],
+  corpo: [["esile", "Esile"], ["media", "Media"], ["atletica", "Atletica"], ["robusta", "Robusta"], ["morbida", "Morbida"], ["abbondante", "Abbondante"], ["molto_abbondante", "Molto abbondante"]],
 };
 const NOMI_SU = { capelli: "Capelli", tinta: "Colore capelli", ricci: "Tipo di capelli", corpo: "Corporatura" };
 const RITOCCHI = [["capelli-corti", "Capelli più corti"], ["capelli-lunghi", "Capelli più lunghi"], ["piu-snella", "Fisico più snello"], ["piu-robusta", "Fisico più robusto"], ["piu-alta", "Statura più alta"], ["piu-bassa", "Statura più bassa"]];
 let fotoViso = null, fotoIntera = null, appenaCreato = null, passoFoto = 1;
-let scelte = { tipo: "umano", animale: "gatto", corpo: "media", colore: "c3", capelli: "corti", tinta: "castano", stile: "realistico" }, schedaAvatar = "modelli", creando = false;
+let scelte = { tipo: "umano", animale: "gatto", corpo: "media", colore: "c3", capelli: "corti", tinta: "castano", stile: "realistico" }, schedaAvatar = "modelli", creando = false, creandoDa = 0, creandoTipo = "foto";
 
 function usaAvatar(a) {
   profilo.avatar = a;
   if (a && a.creato && !profilo.avatari.some(x => x.url === a.url)) profilo.avatari = [a, ...profilo.avatari].slice(0, 8);
-  vistaAvatar = 0; vistaGiro = 0; vestito = true; ricorda(); if (!$("s-camerino").hidden) disegna();
-  if (a?.url) preparaViste(a.url);
+  vistaN = 0; vestito = true; ricorda(); if (!$("s-camerino").hidden) disegna();
+  if (a?.url) chiediFoglio(a.url);
 }
+const invitaAvatar = () => { if (!conto.ospite || !profilo.pronto) return false; setTimeout(() => toast("Avatar pronto. Da ospite resta 30 giorni", () => apriAccesso("avatar"), "Tienilo"), 400); return true; };
 async function chiediAvatar(corpo) {
   const d = await chiediPulita("/avatar", { genere: profilo.genere, ...corpo });
   if (d.errore !== undefined || !d.url) throw new Error(d.errore || "Non ci sono riuscito. Riprova.");
   return d.url;
 }
 /** Foto ridotta a 1024 px in JPEG: meno da inviare, stessa resa. */
-async function riduci(file) {
+/** Con `margine` la foto riceve un bordo bianco: il modello tiene l'inquadratura e senza bordo le scarpe finivano tagliate (21/12). */
+async function riduci(file, margine = 0) {
   const im = new Image(); im.src = URL.createObjectURL(file); await im.decode();
   const s = Math.min(1, 1024 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement("canvas");
   cv.width = Math.round(im.naturalWidth * s); cv.height = Math.round(im.naturalHeight * s);
-  cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(im.src);
+  const cx = cv.getContext("2d"), m = margine; cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height);
+  cx.drawImage(im, cv.width * m, cv.height * m, cv.width * (1 - 2 * m), cv.height * (1 - 2 * m)); URL.revokeObjectURL(im.src);
   return cv.toDataURL("image/jpeg", 0.86);
 }
 function apriAvatar() {
   const corpo = apriFoglio("Il tuo avatar", "");
   appenaCreato = null;
+  if (!$("s-profilo").hidden) alChiudere = disegnaPasso;   // aperto dalle domande d'ingresso: chiudendo si torna lì, con l'avatar nuovo
   const g = profilo.genere, attuale = profilo.avatar?.genere === g ? profilo.avatar.url : null;
   const carta = (url, nome, sel) => `<button class="carta" data-url="${esc(url)}" data-nome="${esc(nome)}"><img src="${esc(url)}" alt="${esc(nome)}" style="${sel ? "outline:2px solid var(--ink);outline-offset:2px" : ""}"><small>${esc(nome)}</small></button>`;
   const gruppo = (k, voci) => `<div class="campo"><div class="etichetta"><span>${{ tipo: "Chi", animale: "Animale", corpo: "Corporatura", capelli: "Capelli", tinta: "Colore capelli", stile: "Stile" }[k]}</span></div>
@@ -1500,25 +1746,25 @@ function apriAvatar() {
     }
     if (schedaAvatar === "foto") {
       const su = profilo.su || (profilo.su = {});
-      const riga = k => `<div class="campo"><div class="etichetta"><span>${NOMI_SU[k]}</span>${k === "capelli" ? "<small class=\"serve\">serve</small>" : "<small>se vuoi</small>"}</div>
+      const riga = k => `<div class="campo"><div class="etichetta"><span>${NOMI_SU[k]}</span>${k === "capelli" || (k === "corpo" && !fotoIntera) ? "<small class=\"serve\">serve</small>" : "<small>se vuoi</small>"}</div>
         <div class="scelte" data-su="${k}">${SU[k].map(([v, n]) => `<button data-v="${v}" aria-pressed="${su[k] === v}">${n}</button>`).join("")}</div></div>`;
       const anteprima = (f, nome, id) => `<label class="foto-scelta${f ? " piena" : ""}">${f ? `<img src="${f}" alt="">` : `<span>+</span>`}<small>${nome}</small><input type="file" id="${id}" accept="image/*" hidden ${creando ? "disabled" : ""}></label>`;
-      const pronto = fotoViso && su.capelli;
+      const pronto = fotoViso && su.capelli && (fotoIntera || su.corpo);      // dal solo viso il corpo non si può sapere
       // tre passi, uno alla volta (giro 1–3, F2): il viso, la figura intera se vuoi, come sei
       const pf = Math.min(passoFoto, fotoViso ? 3 : 1);
       const testa = `<div class="passi-foto"><small>${pf} di 3</small><div class="barra"><i style="width:${pf / 3 * 100}%"></i></div></div>`;
       html = (appenaCreato ? `<div class="appena"><img src="${esc(appenaCreato)}" alt="Il tuo avatar"><div>
           <p style="margin:0 0 8px">Ti somiglia? Se no, correggi una cosa alla volta:</p>
           <div class="scelte" id="av-ritocchi">${RITOCCHI.map(([k, n]) => `<button data-r="${k}" ${creando ? "disabled" : ""}>${n}</button>`).join("")}</div>
-          ${creando ? `<p class="note">Lo sto correggendo…</p>` : ""}</div></div>` : "") + testa + (pf === 1 ? `<div class="dettagli" style="gap:10px;font-size:14px">
+          ${creando ? `<div style="margin-top:12px">${attesaHtml(creandoTipo, creandoDa, "riga-attesa")}</div>` : `<button class="pieno" data-tieni style="margin-top:12px;width:100%">Va bene così</button>`}</div></div>` : "") + testa + (pf === 1 ? `<div class="dettagli" style="gap:10px;font-size:14px">
           <h3 style="margin:0">Il viso</h3>
           <ul class="consigli"><li>Di fronte, sguardo in camera</li><li>Luce del giorno, niente controluce</li><li>Senza occhiali da sole né cappello</li><li>Da sola o da solo nella foto</li></ul>
           <div class="foto-due">${anteprima(fotoViso, "Viso", "av-viso")}</div>
-          <p class="note" style="margin:0">La foto va al servizio che crea l'avatar (fal.ai) e noi non la conserviamo. L'avatar creato resta salvato sul nostro server per un anno.</p></div>
+          <p class="note" style="margin:0">La foto va al servizio che crea l'avatar (fal.ai), che ne legge corporatura, viso e capelli per farlo somigliante. Noi non la conserviamo. L'avatar creato resta sul nostro server ${conto.email ? "finché hai l'account" : conto.ospite ? "per 30 giorni" : "per un anno"}.</p></div>
           <button class="pieno" data-pf="2" ${fotoViso ? "" : "disabled"}>${fotoViso ? "Avanti" : "Scegli la foto del viso"}</button>`
         : pf === 2 ? `<div class="dettagli" style="gap:10px;font-size:14px">
           <h3 style="margin:0">Figura intera <small style="color:var(--ink-3);font-weight:400">· se vuoi</small></h3>
-          <p style="margin:0">In piedi, dalla testa ai piedi, con vestiti aderenti: l'avatar ti somiglierà di più nelle proporzioni.</p>
+          <p style="margin:0">È la foto che conta di più per il corpo: in piedi, di fronte, dalla testa ai piedi, con vestiti aderenti. Senza, ci basiamo su taglia e corporatura che scegli tu.</p>
           <div class="foto-due">${anteprima(fotoIntera, "Figura intera", "av-intera")}</div></div>
           <div class="tre" style="grid-template-columns:1fr 1fr"><button class="vuoto" data-pf="1">Indietro</button><button class="pieno" data-pf="3">${fotoIntera ? "Avanti" : "Salta"}</button></div>`
         : `<h3 style="margin:0 0 4px">Come sei</h3>
@@ -1529,7 +1775,7 @@ function apriAvatar() {
           <div class="campo"><div class="etichetta"><span>Altezza</span><small>se vuoi</small></div><input type="number" id="av-altezza" inputmode="numeric" min="130" max="215" placeholder="cm" value="${su.altezza || ""}" style="width:110px"></div></div></details>
           <p class="note" style="margin:4px 0 10px">Uso anche le taglie del tuo profilo (${esc(profilo.tagliaSopra || "–")} sopra, ${esc(profilo.tagliaSotto || "–")} sotto) per le proporzioni.</p>
           <div class="tre" style="grid-template-columns:auto 1fr"><button class="vuoto" data-pf="2">Indietro</button>
-          <button class="pieno" id="av-da-foto" ${pronto && !creando ? "" : "disabled"}>${creando ? "Lo sto creando…" : !su.capelli ? "Scegli i capelli" : "Crea il mio avatar · circa 20 s"}</button></div>
+          <button class="pieno" id="av-da-foto" ${pronto && !creando ? "" : "disabled"}>${creando ? "Lo sto creando…" : !su.capelli ? "Scegli i capelli" : !pronto ? "Scegli la corporatura" : "Crea il mio avatar · circa 30 s"}</button>${creando && creandoTipo === "foto" ? attesaHtml("foto", creandoDa, "riga-attesa") : ""}</div>
           <div id="av-esito"></div>`);
     }
     if (schedaAvatar === "personaggio") {
@@ -1538,24 +1784,25 @@ function apriAvatar() {
       html = gruppo("tipo", OPZ.tipo) + (t === "animale" ? gruppo("animale", OPZ.animale) : "") +
         `<div class="campo"><div class="etichetta"><span>${t === "animale" ? "Pelo" : t === "robot" ? "Colore" : "Carnagione"}</span></div><div class="scelte" data-k="colore">${colori.map(c => `<button data-v="${c}" aria-pressed="${scelte.colore === c}" aria-label="${c}" style="width:40px;background:${TINTE[c]};${scelte.colore === c ? "box-shadow:inset 0 0 0 2px var(--carta);border:2px solid var(--ink)" : ""}"></button>`).join("")}</div></div>` +
         gruppo("corpo", OPZ.corpo) + (t === "animale" || t === "robot" ? "" : gruppo("capelli", OPZ.capelli) + (["rasati", "nessuno"].includes(scelte.capelli) ? "" : gruppo("tinta", OPZ.tinta))) +
-        gruppo("stile", OPZ.stile) + `<div class="campo"><button class="pieno" id="av-crea" ${creando ? "disabled" : ""}>${creando ? "Lo sto creando…" : "Crea"}</button><div id="av-esito"></div></div>`;
+        gruppo("stile", OPZ.stile) + `<div class="campo"><button class="pieno" id="av-crea" ${creando ? "disabled" : ""}>${creando ? "Lo sto creando…" : "Crea"}</button>${creando ? attesaHtml("personaggio", creandoDa, "riga-attesa") : ""}<div id="av-esito"></div></div>`;
     }
     corpo.innerHTML = schede + html;
     for (const [id, metti] of [["#av-viso", f => { fotoViso = f; }], ["#av-intera", f => { fotoIntera = f; }]]) {
       const inp = corpo.querySelector(id);
-      if (inp) inp.onchange = async e => { const file = e.target.files[0]; if (!file) return; metti(await riduci(file)); disegnaScheda(); };
+      if (inp) inp.onchange = async e => { const file = e.target.files[0]; if (!file) return; metti(await riduci(file, id === "#av-intera" ? 0.09 : 0)); disegnaScheda(); };
     }
     const alt = corpo.querySelector("#av-altezza");
     if (alt) alt.onchange = () => { const v = Math.round(+alt.value); profilo.su.altezza = v >= 130 && v <= 215 ? v : undefined; ricorda(); };
   };
   /** Crea (o corregge) l'avatar dalla foto e lo indossa subito; il ritocco sostituisce quello appena fatto. */
-  const daFoto = async (richiesta, sostituisce) => {
-    creando = true; disegnaScheda();
+  const daFoto = async (richiesta, sostituisce, ritocco) => {
+    creando = true; creandoDa = Date.now(); creandoTipo = ritocco ? "ritocco" : "foto"; disegnaScheda();
     try {
+      if (ritocco) { const sagoma = await nuovaSagoma(sostituisce, ritocco); if (sagoma) richiesta = { ...richiesta, sagoma }; }
       const url = await chiediAvatar(richiesta);
       if (sostituisce) profilo.avatari = profilo.avatari.filter(a => a.url !== sostituisce);
-      usaAvatar({ url, genere: g, nome: "Dalla foto", creato: true }); appenaCreato = url;
-      creando = false; disegnaScheda(); corpo.scrollTop = 0; toast("Avatar pronto");
+      usaAvatar({ url, genere: g, nome: "Dalla foto", creato: true }); appenaCreato = url; invitaAvatar();
+      creando = false; disegnaScheda(); corpo.scrollTop = 0; if (!conto.ospite) toast("Avatar pronto");
     } catch (err) { creando = false; disegnaScheda(); corpo.querySelector("#av-esito").innerHTML = `<p class="male" style="margin:8px 0 0">${esc(err.message)}</p>`; }
   };
   disegnaScheda();
@@ -1565,18 +1812,19 @@ function apriAvatar() {
     const pfb = e.target.closest("[data-pf]"); if (pfb && !pfb.disabled) { passoFoto = +pfb.dataset.pf; corpo.scrollTop = 0; return disegnaScheda(); }
     const su = e.target.closest("[data-su] button");
     if (su) { const k = su.parentElement.dataset.su; profilo.su[k] = profilo.su[k] === su.dataset.v && k !== "capelli" ? undefined : su.dataset.v; ricorda(); return disegnaScheda(); }
-    if (e.target.closest("#av-da-foto") && !creando && fotoViso && profilo.su?.capelli) {
+    if (e.target.closest("#av-da-foto") && !creando && fotoViso && profilo.su?.capelli && (fotoIntera || profilo.su.corpo)) {
       const { altezza, ...resto } = profilo.su;
       return daFoto({ modo: "foto", foto: fotoViso, ...(fotoIntera ? { foto2: fotoIntera } : {}), su: { ...resto, ...(altezza ? { altezza } : {}), taglia: profilo.tagliaSopra } });
     }
+    if (e.target.closest("[data-tieni]")) return chiudiFoglio();
     const r = e.target.closest("[data-r]");
-    if (r && appenaCreato && !creando) return daFoto({ modo: "ritocco", immagine: appenaCreato, ritocco: r.dataset.r }, appenaCreato);
+    if (r && appenaCreato && !creando) return daFoto({ modo: "ritocco", immagine: appenaCreato, ritocco: r.dataset.r }, appenaCreato, r.dataset.r);
     const c = e.target.closest(".carta");
     if (c) { usaAvatar(c.dataset.url ? { url: c.dataset.url, genere: g, nome: c.dataset.nome, creato: !c.dataset.url.startsWith(BASE_AVATAR) } : null); chiudiFoglio(); return; }
     if (e.target.closest("#av-crea") && !creando) {
-      creando = true; disegnaScheda();
+      creando = true; creandoDa = Date.now(); creandoTipo = "personaggio"; disegnaScheda();
       const nome = scelte.tipo === "animale" ? OPZ.animale.find(x => x[0] === scelte.animale)[1] : OPZ.tipo.find(x => x[0] === scelte.tipo)[1];
-      try { const url = await chiediAvatar({ modo: "personaggio", scelte }); usaAvatar({ url, genere: g, nome, creato: true }); creando = false; schedaAvatar = "modelli"; disegnaScheda(); toast("Avatar pronto"); }
+      try { const url = await chiediAvatar({ modo: "personaggio", scelte }); usaAvatar({ url, genere: g, nome, creato: true }); creando = false; schedaAvatar = "modelli"; if (!profilo.pronto) { chiudiFoglio(); return toast("Avatar pronto"); } disegnaScheda(); invitaAvatar() || toast("Avatar pronto"); }
       catch (err) { creando = false; disegnaScheda(); corpo.querySelector("#av-esito").innerHTML = `<p class="male" style="margin:8px 0 0">${esc(err.message)}</p>`; }
     }
   };
@@ -1587,8 +1835,10 @@ function apriAvatar() {
 // ======================================================================
 const chat = [];                 // [{ chi: "io"|"stylist", testo, capi? }]
 let ultimaRichiesta = null, pensando = false;
+/** Nel registro delle richieste non finiscono email, telefoni e link. */
+const senzaNomi = t => t.replace(/\S+@\S+/g, "…").replace(/https?:\S+/gi, "…").replace(/\+?\d[\d\s().-]{6,}\d/g, "…").slice(0, 300);
 // le regole sono in richiesta.js (provate con node: v2/richiesta.test.js)
-const lookPerRichiesta = r => R.lookPerRichiesta(r, { profilo, negozi: DATI.negozi, capi: DATI.capi, esclusi, rnd: S.casuale(++seme) });
+const lookPerRichiesta = r => R.lookPerRichiesta(r, { profilo, negozi: DATI.negozi, capi: DATI.capi, esclusi, gusti, tendenze, rnd: S.casuale(++seme) });
 const NOMI_EN = { capospalla: "jacket", sopra: "top", sotto: "bottom", scarpe: "shoes", abito: "dress" };
 /** Il commento dell'app sotto la risposta dello stylist: corto, vero, dai numeri del look. */
 function notaLook(l, r, en) {
@@ -1679,11 +1929,12 @@ function apriStylist() {
     const sbaglio = (msg) => chat.push({ chi: "stylist", testo: msg, errore: true, riprova: testo });
     try {
       let r;
-      try { r = await fetch(SERVER + "/chiedi", { method: "POST", headers: { "content-type": "application/json" },
+      try { r = await chiedi(SERVER, "/chiedi", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ testo, genere: profilo.genere, budget: profilo.budget, lingua: LINGUA, storia: testo.split(/\s+/).length <= 6 ? ultimaRichiesta : null }) }); }   // solo i seguiti brevi ereditano la richiesta di prima
       catch { sbaglio(tr("Non riesco a collegarmi. Controlla la connessione e riprova.")); return; }
       const d = await r.json().catch(() => ({}));
-      if (r.status === 429) { chat.push({ chi: "stylist", testo: d.messaggio || tr("Per oggi lo stylist ha risposto a tante domande. Torna domani.") }); return; }   // limite: "Riprova" non servirebbe
+      segnaFinite(r.status, d);
+      if (r.status === 429) { chat.push({ chi: "stylist", testo: (d.ospite ? tr("Hai finito le generazioni da ospite per oggi") : d.messaggio) || tr("Per oggi lo stylist ha risposto a tante domande. Torna domani.") }); return; }   // limite: "Riprova" non servirebbe
       if (!r.ok || !d.richiesta) { sbaglio(d.messaggio || tr("Non ci sono riuscito. Riprova tra poco.")); return; }
       const en = d.lingua ? d.lingua !== "it" : LINGUA === "en";
       // "grazie", "ciao", una domanda di stile: si risponde a parole, senza rifare il look (giro 1: "grazie" dava di nuovo il look)
@@ -1693,6 +1944,8 @@ function apriStylist() {
       const l = lookPerRichiesta(d.richiesta), capi = S.capiDi(l.outfit);
       if (!capi.length) { chat.push({ chi: "stylist", testo: (d.risposta ? d.risposta + " " : "") + (en ? "But I can't find pieces in your size for this. Try something a bit broader." : "Però non trovo capi nella tua taglia per questa richiesta. Prova con qualcosa di più largo.") }); return; }
       // il look si propone qui; nel camerino entra con "Indossa questo look" (si può confrontare con quello di prima)
+      C.registra("chiesto", capi.map(S.chiave), contesto({ testo: senzaNomi(testo), richiesta: d.richiesta }), profilo.genere);
+      C.registra("proposto", capi.map(S.chiave), contesto({ da: "chat" }), profilo.genere);
       chat.push({ richiesta: d.richiesta, chi: "stylist", testo: l.assenti.length ? (en ? "Here's what I found." : "Ecco cosa ho trovato.") : (d.risposta || (en ? "Here's the look." : "Ecco il look.")), nota: notaLook(l, d.richiesta, en), capi: capi.map(S.chiave), en });
     } finally { clearTimeout(lento); pensando = false; disegnaChat(); }
   };
@@ -1734,7 +1987,7 @@ function apriStylist() {
       outfit = S.outfitVuoto();
       for (const k of chat[+ri.dataset.rimetti].capi) { const c = INDICE.get(k); if (c) outfit = S.metti(outfit, c).outfit; }
       bloccati.clear(); manca = []; largo = []; fuoriPal = []; ricorda(); chiudiFoglio(); mostra("s-camerino"); disegna();
-      toast("Look nel camerino", () => { outfit = prima; ricorda(); disegna(); });
+      toast("Look nel camerino", () => { outfit = prima; ricorda(); disegna(); }); segnaScelta("indossato", S.capiDi(outfit), { da: "chat" });
     }
   };
 }
@@ -1744,35 +1997,63 @@ $("chiedi").onclick = () => { if (DATI) apriStylist(); };
 // ======================================================================
 // COME FUNZIONA — la prima volta nel camerino, poi dall'account
 // ======================================================================
-// la guida indica le cose vere sullo schermo, una alla volta (giro 1, A2: prima erano 6 fogli di solo testo)
+// la guida indica le cose vere sullo schermo, una alla volta (giro 1, A2: prima erano 6 fogli di solo testo); si salta quando si vuole
 const PASSI_GUIDA = [
+  [null, "Ecco il tuo camerino", "Il primo look è già pronto. Ti mostro come funziona? Bastano trenta secondi."],
   ["#palco .segmenti", "Il tuo look", "Look mostra i capi veri, in vendita adesso nella tua taglia. Avatar te lo fa vedere addosso."],
-  ["#palco .pezzo, #palco .casella", "Tocca un capo", "Vedi le taglie disponibili adesso, le foto e i colori. Da lì lo cambi, lo blocchi o lo togli."],
+  ["#palco .pezzo-box, #palco .pezzo", "Tocca un capo", "Vedi foto, colori e taglie disponibili adesso. Con ↻ lo cambi al volo."],
+  ["#prova", "Provalo addosso", "Premi qui: in circa 20 secondi il tuo avatar indossa tutto il look. Poi lo giri col dito, davanti, di lato e da dietro."],
+  ["#cambia-avatar", "Il tuo avatar", "Da qui lo cambi quando vuoi: da una tua foto, uno pronto o un personaggio."],
   ["#chiedi", "Chiedi allo stylist", "Scrivi cosa ti serve, per esempio \"cena elegante, 200 €\": compone il look per te."],
   ["#direzioni", "Un altro look", "Più elegante, più casual o spendendo meno. \"Nuovo look\" ne propone uno diverso."],
   ["#principale", "Compra", "Apre il sito di ogni marchio con la tua taglia già scelta. Il cuore salva il look."],
   ["#schede", "Scopri e Salvati", "In Scopri sfogli tutti i capi con i filtri. In Salvati ritrovi look e capi messi da parte."],
 ];
-function apriGuida(i = 0) {
-  chiudiFoglio(); mostra("s-camerino");
+let chiudiGuida = () => {};
+function apriGuida() {
+  chiudiGuida(); chiudiFoglio(); mostra("s-camerino");
   if (modoPalco !== "look") { modoPalco = "look"; disegnaPalco(); }
-  document.querySelector(".coach")?.remove();
-  if (i >= PASSI_GUIDA.length) return;
-  const [sel, titolo, testo] = PASSI_GUIDA[i];
-  const el = document.querySelector(sel);
-  if (!el || !el.getClientRects().length) return apriGuida(i + 1);
-  const r = el.getBoundingClientRect(), sotto = r.top + r.height / 2 < innerHeight / 2;
-  const box = document.createElement("div");
-  box.className = "coach";
-  box.innerHTML = `<div class="coach-buco" style="top:${r.top - 6}px;left:${r.left - 6}px;width:${r.width + 12}px;height:${r.height + 12}px"></div>
-    <div class="coach-fumetto" role="dialog" aria-label="${esc(titolo)}" style="${sotto ? `top:${Math.min(r.bottom + 14, innerHeight - 200)}px` : `bottom:${Math.max(innerHeight - r.top + 14, 20)}px`}">
-      <small>${i + 1} / ${PASSI_GUIDA.length}</small><b>${esc(titolo)}</b><p>${esc(testo)}</p>
-      <div class="coach-azioni"><button class="testo-link" data-g="via">Salta</button><button class="pieno piccolo" data-g="avanti">${i < PASSI_GUIDA.length - 1 ? "Avanti" : "Ho capito"}</button></div></div>`;
-  box.onclick = e => { const b = e.target.closest("[data-g]"); if (!b) return; box.remove(); if (b.dataset.g === "avanti") apriGuida(i + 1); };
-  document.body.append(box);
-  box.querySelector("[data-g=avanti]").focus();
+  // il camerino si ridisegna mentre si legge (prezzi dal vivo): l'elemento si cerca ogni volta, non si tiene da parte
+  const trova = p => { const el = p[0] && document.querySelector(p[0]); return el && el.getClientRects().length ? el : null; };
+  const passi = PASSI_GUIDA.filter(p => !p[0] || trova(p));
+  const box = document.createElement("div"); box.className = "coach";
+  box.innerHTML = `<div class="coach-buco"></div><div class="coach-fumetto" role="dialog" aria-modal="true"></div>`;
+  const buco = box.firstChild, fum = box.lastChild; let i = 0;
+  const posiziona = () => {
+    const el = trova(passi[i]); box.classList.toggle("centro", !el);
+    const w = Math.min(380, innerWidth - 32); fum.style.width = w + "px"; const h = fum.offsetHeight;
+    if (!el) { Object.assign(buco.style, { left: innerWidth / 2 + "px", top: innerHeight / 2 + "px", width: 0, height: 0 }); Object.assign(fum.style, { left: (innerWidth - w) / 2 + "px", top: (innerHeight - h) / 2 + "px" }); return; }
+    const r = el.getBoundingClientRect(), entro = (x, max) => Math.max(16, Math.min(x, max));
+    Object.assign(buco.style, { left: r.left - 6 + "px", top: r.top - 6 + "px", width: r.width + 12 + "px", height: r.height + 12 + "px" });
+    let x = entro(r.left + r.width / 2 - w / 2, innerWidth - w - 16), y;
+    if (r.bottom + 18 + h <= innerHeight - 12) y = r.bottom + 18;
+    else if (r.top - 18 - h >= 12) y = r.top - 18 - h;
+    else { y = entro(r.top + r.height / 2 - h / 2, innerHeight - h - 16); if (r.right + 18 + w <= innerWidth) x = r.right + 18; else if (r.left - 18 - w >= 0) x = r.left - 18 - w; }
+    Object.assign(fum.style, { left: x + "px", top: y + "px" });
+  };
+  const disegnaGuida = () => {
+    const [, titolo, testo] = passi[i], ultimo = i === passi.length - 1;
+    fum.setAttribute("aria-label", tr(titolo));
+    fum.innerHTML = `${i ? `<div class="coach-punti" aria-hidden="true">${passi.slice(1).map((_, k) => `<i class="${k < i ? "ora" : ""}"></i>`).join("")}</div>` : ""}<b>${esc(titolo)}</b><p>${esc(testo)}</p>
+      <div class="coach-azioni">${ultimo ? "<span></span>" : `<button class="testo-link" data-g="via">${i ? "Salta" : "Salta la guida"}</button>`}<span class="coach-avanti">${i > 1 ? `<button class="vuoto piccolo" data-g="indietro">Indietro</button>` : ""}<button class="pieno piccolo" data-g="avanti">${!i ? "Fammi vedere" : ultimo ? "Ho capito" : "Avanti"}</button></span></div>`;
+    posiziona(); fum.querySelector("[data-g=avanti]").focus({ preventScroll: true });
+  };
+  const tasto = e => { if (e.key === "Escape") chiudiGuida(true); };
+  const segui = setInterval(posiziona, 400);
+  chiudiGuida = (saltata = false) => {
+    clearInterval(segui); box.remove(); removeEventListener("resize", posiziona); document.removeEventListener("keydown", tasto); chiudiGuida = () => {};
+    if (!profilo.guidaVista) { profilo.guidaVista = true; ricorda(); if (saltata) toast("La guida resta nel tuo account: Come funziona"); }
+  };
+  box.onclick = e => {
+    const b = e.target.closest("[data-g]"); if (!b) return;
+    if (b.dataset.g === "via") return chiudiGuida(true);
+    i += b.dataset.g === "avanti" ? 1 : -1;
+    if (i >= passi.length) return chiudiGuida();
+    disegnaGuida();
+  };
+  addEventListener("resize", posiziona); document.addEventListener("keydown", tasto);
+  document.body.append(box); disegnaGuida();
 }
-document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelector(".coach")?.remove(); });
 
 // ======================================================================
 // I CAPI SULL'AVATAR — detto com'è finché non è acceso
@@ -1874,4 +2155,11 @@ async function apriCondiviso(link) {
 const condiviso = leggiCondiviso();
 if (condiviso) apriCondiviso(condiviso);
 else if (profilo.pronto && profilo.genere) entra(); else apriProfilo();
+if (!ANTEPRIMA) {
+  C.avvia(SERVER, { leggi: datiMiei, metti: mettiDati, cambiato: () => {
+    $("accedi").hidden = !conto.ospite;
+    if (!$("s-profilo").hidden && !profilo.pronto && passo === 0) disegnaPasso();
+  } });
+  C.tendenze().then(t => { tendenze = t; });
+}
 if (location.hostname === "localhost") window.__cam = { lookPerRichiesta, R, S, get DATI() { return DATI; }, profilo };   // solo per le prove in locale

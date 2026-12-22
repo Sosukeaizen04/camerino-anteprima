@@ -25,6 +25,8 @@ RX_SCARPE = re.compile(r"\b(shoes?|sneakers?|trainers?|boots?|booties?|bottes?|b
                        r"heels?|pumps?|ballet flats?|ballerin[ae]s?|chaussures?|scarp[ae]|stival[ei]|stivalett[io]|mocassin[io]?|"
                        r"derby|derbies|espadrill\w*|clogs?|slingbacks?|flats|baskets|zapat\w+|botas?)\b")
 # capi da bambini venduti come "Girls …" da negozi per adulti (Andrea 24/11: top da bambina nel look)
+RX_ANIMALI = re.compile(r"^\s*pet\b|\bpet (?:shirt|t[- ]?shirt|top|sweater|hoodie)|\bdog (?:sweater|coat|jacket|jumper|hoodie)", re.I)   # 21/12: maglioni per cani tra i capi da donna
+RX_NON_CAPI = re.compile(r"\w*mütze\b|\w*strickschal\b|\bschal\b|\bstirnband\b", re.I)   # 21/12: berretti e sciarpe in tedesco finivano tra le maglie
 RX_BAMBINI = re.compile(r"^\s*(?:girls?|kids?|toddlers?)\b", re.I)   # "Boy Henley" è un modello da donna: boy non conta
 # tutto ciò che resta fuori (accessori, intimo, casa…): le parole delle scarpe sono tolte dalla lista di catalogo.py
 # 28/11: parole intere dove serve: "card" toglieva 1.454 cardigan, "lace" i capi in pizzo, "cap" cappotti/capri/cape, "belt" i capi con cintura, "baby" le baby tee
@@ -79,7 +81,9 @@ def categoria(p):
     """Posto del capo: le categorie di catalogo.py più 'scarpe'. Vale il titolo, poi il tipo prodotto.
     I tag non si usano: sono rumorosi e mettevano felpe tra i pantaloni."""
     titolo, tipo = p["title"].lower(), p["product_type"].lower()
-    if RX_FUORI.search(f"{tipo} {titolo}") or RX_BAMBINI.search(titolo) or RX_BAMBINI.search(tipo):
+    if "lesfillesenrouje" in p.get("handle", ""):      # i trucchi di Rouje: "Le Rouge Jeanne" è un rossetto, non un jeans
+        return None
+    if RX_NON_CAPI.search(titolo) or RX_FUORI.search(f"{tipo} {titolo}") or RX_ANIMALI.search(titolo) or RX_BAMBINI.search(titolo) or RX_BAMBINI.search(tipo):
         return None
     # "thong" è intimo, ma anche il sandalo infradito (Staud, St. Agni, Aje): fuori solo se non è una scarpa
     if re.search(r"\bthong\b", titolo) and not (RX_SCARPE.search(tipo) or re.search(r"wedge|sandal|heel|platform|flip", titolo)):

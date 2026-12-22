@@ -4,15 +4,16 @@ main = "worker.js"
 compatibility_date = "2026-10-01"
 
 [vars]
-MODELLO = "google/nano-banana-2.1/edit"     # modifica di immagini (prova addosso, avatar da foto)
-MODELLO_TESTO = "google/nano-banana-2.1"    # immagini da testo (personaggio inventato)
+MODELLO = "google/nano-banana-3/edit"     # modifica di immagini (prova addosso, avatar da foto)
+MODELLO_TESTO = "google/nano-banana-3"    # immagini da testo (personaggio inventato)
 LIMITE_PERSONA = "40"     # prove e viste girate al giorno per persona (alto finché lo provano Emanuele, Andrea e pochi amici)
 LIMITE_CHAT = "60"        # messaggi allo stylist al giorno per persona (~0,0005 $ l'uno)
-MODELLO_CHAT = "google/gemini-2.5-flash"   # stylist: capisce la richiesta, i capi li sceglie l'app dal catalogo vero
+MODELLO_CHAT = "anthropic/claude-haiku-5.5,openai/gpt-6-luna,google/gemini-3.8-flash"   # stylist: capisce la richiesta, i capi li sceglie l'app dal catalogo vero
 LIMITE_AVATAR = "15"      # avatar al giorno per persona (alto finché lo usano solo Emanuele e Andrea)
 LIMITE_GIORNO = "200"     # generazioni al giorno in tutto (~8 € al giorno al massimo)
 ORIGINI = "https://sosukeaizen04.github.io,http://localhost:8765"
 BASE_AVATAR = "https://sosukeaizen04.github.io/camerino-anteprima/img/avatar_"
+BASE_CORPO = "https://sosukeaizen04.github.io/camerino-anteprima/img/corpo_"   # sagome dei corpi grandi (img/corpo_*.jpg): il server dell'anteprima non ha file suoi
 
 # KV_ID viene scritto da prepara.sh
 [[kv_namespaces]]
